@@ -4,7 +4,7 @@ $stream_state = $stream['state'];
 if ($stream_state === 'empty') return;
 $poster_meta = wp_get_attachment_metadata(get_post_thumbnail_id($stream['id'])) ?: [];
 ?>
-<section class="meeting-broadcast scheduled-broadcast" data-nta-stream data-initial="<?php echo esc_attr(wp_json_encode($stream)); ?>" data-endpoint="<?php echo esc_url(rest_url('nta/v1/stream')); ?>" data-refresh-endpoint="<?php echo esc_url(rest_url('nta/v1/stream/refresh')); ?>" data-stream-state="<?php echo esc_attr($stream_state); ?>" aria-label="Online gathering. Focus to reveal stream controls." tabindex="0">
+<section class="meeting-broadcast scheduled-broadcast" data-nta-stream data-initial="<?php echo esc_attr(wp_json_encode($stream)); ?>" data-endpoint="<?php echo esc_url(rest_url('nta/v1/stream')); ?>" data-refresh-endpoint="<?php echo esc_url(rest_url('nta/v1/stream/refresh')); ?>" data-stream-state="<?php echo esc_attr($stream_state); ?>" data-stream-has-poster="<?php echo !empty($stream['thumbnail']) ? '1' : '0'; ?>" aria-label="Online gathering. Focus to reveal stream controls." tabindex="0">
     <div class="stream-media">
     <div class="stream-stage" data-stream-poster>
         <img class="stream-thumbnail" width="<?php echo (int) ($poster_meta['width'] ?? 1920); ?>" height="<?php echo (int) ($poster_meta['height'] ?? 1080); ?>" data-stream-image <?php if (!empty($stream['thumbnail'])) : ?>src="<?php echo esc_url($stream['thumbnail']); ?>"<?php else : ?>hidden<?php endif; ?> alt="">

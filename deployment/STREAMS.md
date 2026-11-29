@@ -21,7 +21,7 @@ Local automated checks mock YouTube and external mail; real OBS restart detectio
 
 ## Hero presentation and countdown
 
-The desktop media height shares the homepage's `--nta-hero-height` token (560px), capped by the available height on short screens. Phones use a smaller cap of 400px. Artwork uses `object-fit: contain`; the live iframe remains 16:9 inside the viewport with fullscreen enabled. HTML image dimensions use attachment metadata.
+Posters fill the available width at their actual image aspect ratio, with automatic height and no cropping or sidebars. There is no fixed artwork size: a 1135×560 poster displays at approximately 1456×718 on a 1456px-wide screen. On phones, always-visible controls sit below the poster to keep the artwork unobstructed. The live player retains the 560px desktop cap (400px on phones), scales for short screens, and preserves its 16:9 video with fullscreen enabled. HTML image dimensions use attachment metadata; polling updates the poster-present state when an event/image changes.
 
 The status, full start weekday/date/time/timezone, labelled Days/Hours/Minutes/Seconds countdown, refresh control and Browse messages action form one compact overlay. It appears on hover or keyboard focus; touch/coarse-pointer devices keep it visible. During live playback it sits at the top to leave YouTube's bottom controls accessible. View meeting details remains removed.
 

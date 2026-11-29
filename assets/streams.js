@@ -44,11 +44,11 @@ function ntaStreamCountdownParts(seconds) {
     root.hidden = next.state === 'empty';
     event = next;
     window.dispatchEvent(new CustomEvent('nta:stream', {detail: next}));
-    const feedbackButton = root.querySelector('[data-open-feedback]');
     document.querySelectorAll('[data-open-feedback]').forEach(button => { button.hidden = next.state !== 'live'; });
     serverAt = next.serverTime; clockAt = performance.now();
     const live = next.state === 'live';
     root.dataset.streamState = next.state;
+    root.dataset.streamHasPoster = next.thumbnail ? '1' : '0';
     if (controls) controls.hidden = live;
     root.setAttribute('aria-label', live ? 'Live broadcast' : 'Online gathering. Focus to reveal stream controls.');
     status.textContent = labels[next.state] || labels.waiting;

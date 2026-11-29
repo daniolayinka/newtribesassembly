@@ -238,11 +238,15 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px soli
 
 .stream-topic .stream-check-row{margin:0;gap:8px}.stream-topic .stream-check{font-size:11px;line-height:1.4;padding:0}.stream-topic .stream-check-feedback{font-size:11px}.stream-topic .stream-status{margin-bottom:5px}
 
-/* The desktop stream shares the homepage hero token. Short screens and phones scale down. */
+/* The live player has a bounded height; posters use their actual image proportions. */
 .scheduled-broadcast{position:relative;isolation:isolate}
 .scheduled-broadcast .stream-media{--stream-frame-height:min(var(--nta-hero-height,560px),calc(100svh - 80px));position:relative;height:var(--stream-frame-height);background:#0b1726;isolation:isolate}
 .scheduled-broadcast .stream-stage{position:relative;width:100%;height:100%;background:transparent;overflow:hidden}
 .scheduled-broadcast .stream-thumbnail{width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;object-fit:contain;object-position:center;margin:0;background:transparent}
+/* Full-width posters retain their intrinsic ratio, including artwork that is not 16:9. */
+.scheduled-broadcast[data-stream-has-poster="1"]:not([data-stream-state="live"]) .stream-media,
+.scheduled-broadcast[data-stream-has-poster="1"]:not([data-stream-state="live"]) .stream-stage,
+.scheduled-broadcast[data-stream-has-poster="1"]:not([data-stream-state="live"]) .stream-thumbnail{height:auto}
 .scheduled-broadcast .meeting-player{display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:0;max-height:none;aspect-ratio:auto;background:#0b1726}
 .scheduled-broadcast .meeting-player iframe{display:block;flex:none;width:min(100%,calc(var(--stream-frame-height) * 16 / 9));height:min(100%,56.25vw);max-width:100%;border:0;background:#000}
 .stream-controls{position:absolute;z-index:2;left:50%;bottom:24px;transform:translate(-50%,8px);width:min(1040px,calc(100% - 48px));padding:18px 22px;background:rgba(10,27,44,.91);border:1px solid rgba(255,255,255,.16);border-radius:10px;box-shadow:0 8px 30px #0002;backdrop-filter:blur(12px);opacity:0;visibility:hidden;transition:opacity .2s ease,transform .2s ease,visibility .2s ease}
@@ -273,4 +277,10 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px soli
   .scheduled-broadcast .stream-topic .stream-check-row{position:absolute;right:14px;bottom:8px;margin:0;max-width:155px}
   .scheduled-broadcast .stream-topic .stream-check{min-height:44px;font-size:10px}
   .scheduled-broadcast .stream-check-feedback:not(:empty){position:absolute;bottom:100%;right:0;width:min(280px,calc(100vw - 64px));padding:9px 12px;background:#102235;border:1px solid #ffffff26;border-radius:5px}
+}
+
+/* Short phone posters keep their always-visible controls below the artwork. */
+@media(max-width:760px){
+  .scheduled-broadcast[data-stream-has-poster="1"]:not([data-stream-state="live"]){background:#0b1726;padding-bottom:12px}
+  .scheduled-broadcast[data-stream-has-poster="1"]:not([data-stream-state="live"]) .stream-controls{position:relative;left:auto;bottom:auto;transform:none;margin:12px auto 0}
 }
