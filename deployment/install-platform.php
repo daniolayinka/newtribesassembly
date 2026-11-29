@@ -3,11 +3,23 @@
 if (!defined('WP_CLI') || !WP_CLI) exit('Run this installer through WP-CLI.');
 require_once ABSPATH . 'wp-admin/includes/plugin.php';
 $source = __DIR__ . '/plugins';
+require_once __DIR__ . '/lib/platform-links.php';
+$link_packages = in_array('link', $args ?? [], true);
+$backup_root = WP_CONTENT_DIR . '/upgrade/nta-platform-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(3));
 foreach (['nta-streams', 'nta-membership', 'nta-feedback', 'nta-learning'] as $slug) {
     $destination = WP_PLUGIN_DIR . '/' . $slug;
-    if (!wp_mkdir_p($destination)) WP_CLI::error('Cannot create plugin directory: ' . $slug);
-    foreach (glob($source . '/' . $slug . '/*.php') as $file) {
-        if (!copy($file, $destination . '/' . basename($file))) WP_CLI::error('Cannot copy plugin: ' . $slug);
+    if ($link_packages) {
+        $linked = nta_platform_link_package($source . '/' . $slug, $destination, $backup_root);
+        if (is_wp_error($linked)) WP_CLI::error($linked->get_error_message());
+        if (!in_array($linked, ['unchanged', 'linked'], true)) WP_CLI::log('Preserved old package at ' . $linked);
+    } elseif (is_link($destination)) {
+        if (realpath($destination) !== realpath($source . '/' . $slug)) WP_CLI::error('Plugin link points outside this repository: ' . $slug);
+        WP_CLI::log('Using repository-linked package: ' . $slug);
+    } else {
+        if (!wp_mkdir_p($destination)) WP_CLI::error('Cannot create plugin directory: ' . $slug);
+        foreach (glob($source . '/' . $slug . '/*.php') as $file) {
+            if (!copy($file, $destination . '/' . basename($file))) WP_CLI::error('Cannot copy plugin: ' . $slug);
+        }
     }
     wp_clean_plugins_cache();
     $result = activate_plugin($slug . '/' . $slug . '.php');
@@ -62,6 +74,14 @@ if (is_file($legacy)) {
     if (!rename($legacy, $legacy . '.disabled-' . gmdate('YmdHis'))) WP_CLI::error('Could not retire the old Streams redirect.');
     WP_CLI::log('Retired legacy Streams → Meetings redirect');
 }
-if (!copy(__DIR__ . '/mu-plugins/nta-live-cache-bypass.php', WPMU_PLUGIN_DIR . '/nta-live-cache-bypass.php')) WP_CLI::error('Cannot install cache guard.');
+$guard_source = __DIR__ . '/mu-plugins/nta-live-cache-bypass.php';
+$guard_destination = WPMU_PLUGIN_DIR . '/nta-live-cache-bypass.php';
+if ($link_packages) {
+    $linked = nta_platform_link_package($guard_source, $guard_destination, $backup_root . '/mu-plugins');
+    if (is_wp_error($linked)) WP_CLI::error($linked->get_error_message());
+} elseif (is_link($guard_destination)) {
+    if (realpath($guard_destination) !== realpath($guard_source)) WP_CLI::error('Cache guard link points outside this repository.');
+} elseif (!copy($guard_source, $guard_destination)) WP_CLI::error('Cannot install cache guard.');
 update_option('nta_streams_flush', 1); update_option('nta_learning_flush', 1);
+if ($link_packages) WP_CLI::log('Plugin and cache-guard files now follow repository deployments automatically.');
 WP_CLI::success('Platform installed. Run wp rewrite flush, then configure credentials, feedback destinations and cache exclusions. Existing posts and settings were preserved.');

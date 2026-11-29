@@ -4,14 +4,21 @@ This release keeps presentation in the New Tribes Assembly theme and installs fo
 
 ## Deploying from the theme repository
 
-Cloudways currently pulls this Git repository into the theme directory. A theme Git pull alone does **not** update separate plugins. After pulling, run from the WordPress root:
+The theme and all four plugin packages are versioned in this one repository. Cloudways pulls it into the theme directory. For production, run the installer once in **linked mode**, from the WordPress root:
 
 ```sh
-wp eval-file wp-content/themes/new-tribes-assembly/deployment/install-platform.php
+wp eval-file wp-content/themes/new-tribes-assembly/deployment/install-platform.php link
 wp rewrite flush
+wp eval-file wp-content/themes/new-tribes-assembly/deployment/check-platform.php
 ```
 
-The repeatable installer copies the four plugin packages from `deployment/plugins` into `wp-content/plugins`, activates them, creates missing Streams, Sign in, My account and Learning pages, installs the cache guard, and renames the obsolete `nta-streams-redirect.php` MU plugin to a timestamped disabled file. Existing page content is preserved. It does not delete stream data, create users, change credentials or configure destination numbers. It never refreshes or resets the database. Run it again after changing plugin source in the theme package. Edit the versioned package, not its installed copy.
+Linked mode connects `wp-content/plugins/nta-streams`, `nta-membership`, `nta-feedback` and `nta-learning` to their `deployment/plugins/` directories in the theme checkout. It also links the cache-guard MU plugin to its versioned file. Subsequent successful deployments to the **same theme directory** update both theme and plugin code together; there is no stale second copy to synchronise. A GitHub push alone still requires the configured Cloudways Git deployment/pull to occur. This installer does not create a GitHub webhook or change Cloudways deployment settings.
+
+Existing installed directories/files are preserved under `wp-content/upgrade/nta-platform-TIMESTAMP-RANDOM/` before linking. The installer rejects an existing symlink to a different source. Re-running linked mode is safe; running without `link` after linking keeps the correct links rather than copying a file onto itself. PHP/server permissions must allow the initial link setup. WordPress must retain symlink support, and the theme checkout path must remain available; do not delete/rename this checkout or switch to an unrelated theme repository while these plugins are linked. Deployment tools must preserve the `wp-content/plugins` links. Run `wp eval-file tests/platform-links.php` locally to verify link installation, backup preservation, repeated runs and immediate propagation of package edits.
+
+Without the `link` argument, the installer retains its original copy mode for hosts without symlink support. Copy mode requires running the installer again after each plugin update or adding it to the hosting deployment hook.
+
+The installer activates the plugins, creates missing Streams, Sign in, My account, Learning, Support, responder Sign in and Contact pages, installs the cache guard, and retires the obsolete Streams-to-Meetings redirect. Existing content, accounts, settings and credentials are preserved. It never refreshes or resets the database. Future releases that introduce new page provisioning or migrations may still require their documented installer step; linking updates code, not arbitrary database changes.
 
 Before deployment, back up the database, installed plugin directories and MU plugins. Roll back the theme and plugin packages together. Do not reactivate the old redirect while expecting `/streams/` to remain accessible. Clear cached 301 redirects and purge the old Streams/Meetings responses after deployment.
 
@@ -122,7 +129,7 @@ wp eval-file tests/cleanup-member-session-fixtures.php
 
 These local-only fixtures verify an admin and member coexisting in one cookie jar, visitor rendering despite an admin cookie, member REST nonce validation, and independent logout in both directions. Fixture credentials are generated into a temporary file with owner-only permissions and removed by cleanup.
 
-The integration suite is restricted to `.test` environments and creates/removes its own fixtures. It mocks external YouTube and mail calls. It checks event boundaries/replacement streams, playlist pagination, member linkage, prerequisite gates, quiz outcomes, feedback ownership/context, duplicate protection, and notification invocation. Actual Google consent, paid SMS delivery, real OBS transitions and inbox delivery require configured providers and separate live verification. This release is installed locally; the Cloudways installer and cache configuration still need running after deployment.
+The integration suite is restricted to `.test` environments and creates/removes its own fixtures. It mocks external YouTube and mail calls. It checks event boundaries/replacement streams, playlist pagination, member linkage, prerequisite gates, quiz outcomes, feedback ownership/context, duplicate protection, and notification invocation. Actual Google consent, paid SMS delivery, real OBS transitions and inbox delivery require configured providers and separate live verification. This release is installed locally; production installation, cache exclusions and provider credentials must be verified separately from a GitHub push.
 
 ## Stream chat and responder workspace (November 2026)
 
@@ -143,7 +150,7 @@ New live-stream feedback now opens a private conversation. WhatsApp settings and
 3. Configure authenticated transactional mail transport with a verified church sender/domain. Verification, password recovery, responder invitations and reply notifications use `wp_mail`. Configure SPF/DKIM/DMARC with the selected mail provider and test actual inbox delivery on production. Local automated tests intercept reserved `example.invalid` addresses and do not verify real delivery.
 4. In WordPress, invite the real responders under **Users → Support responders**. No real responder accounts are seeded automatically.
 5. Exclude `/support/*`, `/account/*`, `/contact/*`, `/sign-in/*` and `/wp-json/nta/v1/feedback*` from Breeze, Varnish and CDN page caching, and bypass all `wordpress_logged_in_*` cookies. The supplied MU guard covers WordPress/Breeze; upstream caches still need matching exclusions. Exclude `assets/chat.js` from JS delay/defer aggregation that prevents startup.
-6. Install/sync plugin package files with `wp eval-file deployment/install-platform.php`; run `wp rewrite flush` when deploying the new Support pages.
+6. From the theme checkout, run `wp eval-file deployment/install-platform.php link` once to connect the plugin packages, then `wp rewrite flush`. Subsequent deployments at that same path update linked plugin code automatically.
 
 ### Verification
 
