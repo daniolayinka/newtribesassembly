@@ -82,6 +82,10 @@ if ($link_packages) {
 } elseif (is_link($guard_destination)) {
     if (realpath($guard_destination) !== realpath($guard_source)) WP_CLI::error('Cache guard link points outside this repository.');
 } elseif (!copy($guard_source, $guard_destination)) WP_CLI::error('Cannot install cache guard.');
+require_once __DIR__ . '/lib/breeze-settings.php';
+$breeze = nta_platform_configure_breeze();
+if (is_wp_error($breeze)) WP_CLI::error($breeze->get_error_message());
+if ($breeze) WP_CLI::log('Updated Breeze dynamic-page and script exclusions; unrelated settings preserved.');
 update_option('nta_streams_flush', 1); update_option('nta_learning_flush', 1);
 if ($link_packages) WP_CLI::log('Plugin and cache-guard files now follow repository deployments automatically.');
 WP_CLI::success('Platform installed. Run wp rewrite flush, then configure credentials, feedback destinations and cache exclusions. Existing posts and settings were preserved.');

@@ -9,6 +9,8 @@ The theme and all four plugin packages are versioned in this one repository. Clo
 ```sh
 wp eval-file wp-content/themes/new-tribes-assembly/deployment/install-platform.php link
 wp rewrite flush
+# When Breeze is active:
+wp breeze purge --cache=all
 wp eval-file wp-content/themes/new-tribes-assembly/deployment/check-platform.php
 ```
 
@@ -17,6 +19,8 @@ Linked mode connects `wp-content/plugins/nta-streams`, `nta-membership`, `nta-fe
 Existing installed directories/files are preserved under `wp-content/upgrade/nta-platform-TIMESTAMP-RANDOM/` before linking. The installer rejects an existing symlink to a different source. Re-running linked mode is safe; running without `link` after linking keeps the correct links rather than copying a file onto itself. PHP/server permissions must allow the initial link setup. WordPress must retain symlink support, and the theme checkout path must remain available; do not delete/rename this checkout or switch to an unrelated theme repository while these plugins are linked. Deployment tools must preserve the `wp-content/plugins` links. Run `wp eval-file tests/platform-links.php` locally to verify link installation, backup preservation, repeated runs and immediate propagation of package edits.
 
 Without the `link` argument, the installer retains its original copy mode for hosts without symlink support. Copy mode requires running the installer again after each plugin update or adding it to the hosting deployment hook.
+
+When Breeze is active, the installer merges dynamic page/API exclusions and excludes the stream, chat and platform scripts from optimisation/delay, preserving unrelated settings and regenerating its cache configuration. Purge Breeze/Varnish after deployment. Upstream CDN rules still require the same dynamic-route exclusions.
 
 The installer activates the plugins, creates missing Streams, Sign in, My account, Learning, Support, responder Sign in and Contact pages, installs the cache guard, and retires the obsolete Streams-to-Meetings redirect. Existing content, accounts, settings and credentials are preserved. It never refreshes or resets the database. Future releases that introduce new page provisioning or migrations may still require their documented installer step; linking updates code, not arbitrary database changes.
 
