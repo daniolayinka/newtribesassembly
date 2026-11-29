@@ -1,0 +1,13 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const context = {document: {querySelector: () => null}};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync('assets/streams.js', 'utf8'), context);
+const parts = seconds => JSON.parse(JSON.stringify(context.ntaStreamCountdownParts(seconds)));
+assert.deepEqual(parts(115205), {days:1,hours:8,minutes:0,seconds:5});
+assert.deepEqual(parts(86400), {days:1,hours:0,minutes:0,seconds:0});
+assert.deepEqual(parts(86399), {days:0,hours:23,minutes:59,seconds:59});
+assert.deepEqual(parts(-100), {days:0,hours:0,minutes:0,seconds:0});
+assert.deepEqual(parts(.1), {days:0,hours:0,minutes:0,seconds:1});
+console.log('PASS Countdown preserves days, wraps clock units, clamps at zero, and handles partial seconds.');

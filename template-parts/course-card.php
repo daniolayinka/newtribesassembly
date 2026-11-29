@@ -1,0 +1,3 @@
+<?php $course = $args['course']; if ($course->post_password) return; $progress = nta_learning_progress(get_current_user_id(), $course->ID); ?>
+<a class="nta-tile" href="<?php echo esc_url(get_permalink($course)); ?>"><?php echo get_the_post_thumbnail($course, 'large'); ?><div><p class="eyebrow">Course · <?php echo (int) $progress['total']; ?> lessons</p><h3><?php echo esc_html($course->post_title); ?></h3><p><?php echo esc_html(get_the_excerpt($course)); ?></p>
+<?php if (is_user_logged_in()) : ?><progress value="<?php echo (int) $progress['done']; ?>" max="<?php echo max(1, $progress['total']); ?>" aria-label="Course progress"></progress><p><?php echo (int) $progress['percent']; ?>% complete</p><?php endif; ?><span>Explore course →</span></div></a>

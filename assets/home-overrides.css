@@ -17,10 +17,12 @@
 
 [x-cloak] { display: none !important; }
 
+:root { --nta-hero-height: 560px; }
+
 .hero-slider {
   position: relative;
   display: block;
-  min-height: 560px;
+  min-height: var(--nta-hero-height);
   overflow: hidden;
   background: #102235;
 }
@@ -95,7 +97,7 @@
 }
 
 @media (max-width: 760px) {
-  .hero-slider { min-height: 600px; }
+  :root { --nta-hero-height: 600px; }
   .hero-slide-content { padding: 42px 0 92px; }
   .hero-controls { right: 20px; bottom: 18px; }
 }

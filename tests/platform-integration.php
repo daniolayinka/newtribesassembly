@@ -1,0 +1,155 @@
+<?php
+/** Local-only integration checks. Run: wp eval-file tests/platform-integration.php */
+if (!defined('WP_CLI') || !WP_CLI || !str_ends_with(wp_parse_url(home_url(), PHP_URL_HOST), '.test')) exit('Local .test environment required.');
+foreach (['NTA_TWILIO_SID', 'NTA_TWILIO_TOKEN', 'NTA_TWILIO_VERIFY_SERVICE'] as $constant) if (!defined($constant)) define($constant, 'local-fixture');
+$ids = []; $users = []; $GLOBALS['nta_test_ids'] = []; $GLOBALS['nta_test_checks'] = 0;
+function nta_test($condition, $message) { if (!$condition) throw new RuntimeException($message); $GLOBALS['nta_test_checks']++; WP_CLI::log('PASS ' . $message); }
+function nta_fixture($type, $title, $meta = []) {
+    $id = wp_insert_post(['post_type' => $type, 'post_title' => '[Platform test] ' . $title, 'post_status' => 'publish', 'post_content' => 'Fixture lesson content.']); $GLOBALS['nta_test_ids'][] = $id;
+    foreach ($meta as $key => $value) carbon_set_post_meta($id, $key, $value);
+    return $id;
+}
+$options = []; foreach (['nta_feedback_whatsapp', 'nta_feedback_email', 'nta_search_budget'] as $key) $options[$key] = get_option($key, null);
+$channel = carbon_get_theme_option('nta_youtube_channel');
+$now = time(); $live_id = 'testLive001'; $second_id = 'testLive002'; $states = [$live_id => 'live', $second_id => 'live']; $search_id = $second_id; $mail_count = 0;
+$http = function ($pre, $args, $url) use (&$states, &$search_id) {
+    if (str_starts_with($url, 'https://verify.twilio.com/')) {
+        $status = isset($args['body']['Code']) ? ($args['body']['Code'] === '123456' ? 'approved' : 'pending') : 'pending';
+        return ['response' => ['code' => 200], 'body' => wp_json_encode(['status' => $status]), 'headers' => []];
+    }
+    if (!str_starts_with($url, 'https://www.googleapis.com/youtube/v3/')) return $pre;
+    parse_str(wp_parse_url($url, PHP_URL_QUERY) ?: '', $query);
+    if (str_contains($url, '/videos?')) {
+        $state = $states[$query['id']] ?? 'unknown';
+        $item = ['snippet' => ['liveBroadcastContent' => $state === 'live' ? 'live' : 'none'], 'status' => ['embeddable' => true], 'liveStreamingDetails' => ['actualStartTime' => gmdate('c', time() - 60)]];
+        if ($state === 'ended') $item['liveStreamingDetails']['actualEndTime'] = gmdate('c');
+        $body = ['items' => [$item]];
+    } elseif (str_contains($url, '/search?')) $body = ['items' => $search_id ? [['id' => ['videoId' => $search_id]]] : []];
+    elseif (str_contains($url, '/playlistItems?')) $body = ['items' => [['snippet' => ['title' => 'First teaching', 'resourceId' => ['videoId' => 'testList001']]]], 'nextPageToken' => 'next-page'];
+    else $body = ['items' => []];
+    return ['response' => ['code' => 200], 'body' => wp_json_encode($body), 'headers' => []];
+};
+$mail = function ($pre, $atts) use (&$mail_count) { $mail_count++; return true; };
+$original_key = carbon_get_theme_option('nta_youtube_api_key');
+$feedback_claims = [];
+try {
+    carbon_set_theme_option('nta_youtube_api_key', 'local-test-key'); carbon_set_theme_option('nta_youtube_channel', 'UCaaaaaaaaaaaaaaaaaaaaaa');
+    add_filter('pre_http_request', $http, 10, 3); add_filter('pre_wp_mail', $mail, 10, 2);
+    $past = ['id' => 1, 'start' => $now - 100, 'end' => $now - 1]; $future = ['id' => 2, 'start' => $now + 100, 'end' => $now + 200]; $active = ['id' => 3, 'start' => $now - 50, 'end' => $now + 50];
+    nta_test(nta_stream_select_event([$past, $future], $now)['id'] === 2, 'Nearest upcoming event selected');
+    nta_test(nta_stream_select_event([$past, $active, $future], $now)['id'] === 3, 'Active window takes priority');
+    nta_test(nta_stream_select_event([$past], $now) === null, 'Expired event does not leave an indefinite hero');
+    nta_test(nta_stream_select_event([$active], $active['end']) === null, 'End boundary is exclusive');
+    nta_test(nta_member_phone('08031234567') === '+2348031234567' && nta_member_phone('+23408031234567') === '', 'Local phone is normalized and malformed Nigerian international number rejected');
+    nta_test(!nta_member_phone('invalid'), 'Invalid phone rejected');
+    nta_test(nta_member_verify('+2348031234567') && nta_member_verify('+2348031234567', '123456') && !nta_member_verify('+2348031234567', '000000'), 'Twilio adapter accepts approved codes and rejects unapproved codes (mocked)');
+    nta_test(nta_member_return('https://untrusted.example/') === home_url('/account/'), 'External authentication return URL rejected');
+    $event = nta_fixture('nta_stream', 'Gathering', ['nta_stream_timezone' => 'UTC', 'nta_stream_start' => gmdate('Y-m-d H:i:s', $now - 60), 'nta_stream_end' => gmdate('Y-m-d H:i:s', $now + 300), 'nta_stream_url' => 'https://youtu.be/' . $live_id]);
+    nta_test(nta_stream_payload(true)['state'] === 'live', 'Live broadcast detected within event window');
+    $states[$live_id] = 'ended';
+    $payload = nta_stream_payload(true);
+    nta_test($payload['state'] === 'live' && $payload['video'] === $second_id, 'Ended session replaced with a new live video during same event');
+    $states[$second_id] = 'ended'; $search_id = '';
+    nta_test(nta_stream_payload(true)['state'] === 'waiting', 'Ended video retains event in waiting state until scheduled end');
+    $states[$live_id] = 'live'; $search_id = $second_id; $states[$second_id] = 'live';
+    delete_post_meta($event, '_nta_stream_completed_videos');
+    nta_test(nta_stream_payload(true)['state'] === 'live', 'Event can return to live after interruption');
+    carbon_set_post_meta($event, 'nta_stream_repeat', 'daily');
+    carbon_set_post_meta($event, 'nta_stream_start', gmdate('Y-m-d H:i:s', $now - DAY_IN_SECONDS - 60));
+    carbon_set_post_meta($event, 'nta_stream_end', gmdate('Y-m-d H:i:s', $now - DAY_IN_SECONDS + 300));
+    update_post_meta($event, '_nta_stream_detected_video', $live_id);
+    update_post_meta($event, '_nta_stream_detected_occurrence', $event . ':' . ($now - DAY_IN_SECONDS - 60));
+    update_post_meta($event, '_nta_stream_video_occurrences', [$live_id => $event . ':' . ($now - DAY_IN_SECONDS - 60)]);
+    $payload = nta_stream_payload(true);
+    nta_test($payload['index'] === 1 && $payload['video'] === $second_id, 'A recurring event ignores a prior occurrence video even if still live');
+    $tomorrow = array_values(array_filter(nta_stream_events($now + DAY_IN_SECONDS), static fn($item) => $item['id'] === $event))[0];
+    nta_test($tomorrow['start'] === $now + DAY_IN_SECONDS - 60 && $tomorrow['occurrence'] !== $payload['occurrence'], 'Stored recurrence fields advance the next occurrence without changing the post');
+    carbon_set_post_meta($event, 'nta_stream_repeat', 'none');
+    carbon_set_post_meta($event, 'nta_stream_start', gmdate('Y-m-d H:i:s', $now - 60));
+    carbon_set_post_meta($event, 'nta_stream_end', gmdate('Y-m-d H:i:s', $now + 300));
+    $playlist = nta_fixture('nta_playlist', 'Playlist', ['nta_playlist_id' => 'PLtestPlaylist12345']);
+    $list = nta_playlist_videos($playlist);
+    nta_test(count($list['videos']) === 1 && $list['next'] === 'next-page', 'Playlist exposes pagination without truncating video list');
+    $uid = wp_insert_user(['user_login' => 'nta_test_' . wp_generate_password(8, false), 'user_pass' => wp_generate_password(30), 'role' => 'subscriber', 'user_email' => 'fixture@example.invalid']); $users[] = $uid;
+    update_user_meta($uid, '_nta_verified_phone', '+2348031234567'); update_user_meta($uid, '_nta_google_email', 'fixture@example.invalid'); wp_set_current_user($uid);
+    nta_test(nta_member_phone_user('+2348031234567')->ID === $uid, 'Phone and Google identity share a WordPress account');
+    nta_test(!nta_member_is_staff($uid), 'Subscriber is treated as a frontend member');
+    nta_test(apply_filters('show_admin_bar', true) === false, 'Member toolbar is hidden');
+    nta_test(nta_member_return(admin_url()) === home_url('/account/'), 'Member return URL cannot enter the dashboard');
+    $admins = get_users(['role' => 'administrator', 'number' => 1]);
+    nta_test(!$admins || nta_member_is_staff($admins[0]), 'Administrator retains staff classification');
+
+    $course = nta_fixture('nta_course', 'First course', ['nta_course_sequential' => true]);
+    $lesson1 = nta_fixture('nta_lesson', 'First lesson', ['nta_lesson_course' => $course, 'nta_lesson_order' => 1]);
+    $lesson2 = nta_fixture('nta_lesson', 'Quiz lesson', ['nta_lesson_course' => $course, 'nta_lesson_order' => 2, 'nta_quiz_pass' => 100, 'nta_quiz_questions' => [['question' => 'Choose B', 'choices' => "A\nB", 'correct' => 2]]]);
+    $course2 = nta_fixture('nta_course', 'Second course');
+    $path = nta_fixture('nta_path', 'Path', ['nta_path_courses' => [['course' => $course], ['course' => $course2]]]);
+    nta_test(!nta_learning_lesson_access(0, $lesson1), 'Anonymous lesson access denied');
+    nta_test(nta_learning_lesson_access($uid, $lesson1) && !nta_learning_lesson_access($uid, $lesson2), 'Lesson sequence enforced on the server');
+    nta_test(!nta_learning_course_access($uid, $course2), 'Learning path locks next course even at direct URL');
+    $server = rest_get_server();
+    $request = new WP_REST_Request('POST', '/nta/v1/learning/lessons/' . $lesson2 . '/complete'); $request->set_header('Content-Type', 'application/json'); $request->set_body('{"answers":[1]}');
+    nta_test($server->dispatch($request)->get_status() === 403, 'Locked lesson completion endpoint denied');
+    $request = new WP_REST_Request('POST', '/nta/v1/learning/lessons/' . $lesson1 . '/complete'); $request->set_header('Content-Type', 'application/json'); $request->set_body('{"answers":[]}');
+    nta_test($server->dispatch($request)->get_data()['passed'] === true, 'Lesson completion saved against member account');
+    nta_test(nta_learning_lesson_access($uid, $lesson2), 'Completing previous lesson unlocks the quiz');
+    $request = new WP_REST_Request('POST', '/nta/v1/learning/lessons/' . $lesson2 . '/complete'); $request->set_header('Content-Type', 'application/json'); $request->set_body('{"answers":[0]}');
+    nta_test(!$server->dispatch($request)->get_data()['passed'] && !nta_learning_done($uid, $lesson2), 'Failed quiz cannot mark lesson complete');
+    $request->set_body('{"answers":[1]}');
+    nta_test($server->dispatch($request)->get_data()['passed'] && nta_learning_course_access($uid, $course2), 'Passing quiz completes course and unlocks learning path');
+    $request->set_body('{"answers":[1.2]}'); nta_test($server->dispatch($request)->get_status() === 400, 'Malformed quiz answers rejected');
+    $payload = nta_stream_payload(true);
+    $token = wp_generate_uuid4(); $feedback_claims[] = 'nta_chat_claim_' . hash('sha256', $uid . ':' . $token);
+    $request = new WP_REST_Request('POST', '/nta/v1/feedback'); $request->set_header('Content-Type', 'application/json');
+    $request->set_body(wp_json_encode(['token' => $token, 'event' => $event, 'occurrence' => $payload['occurrence'], 'message' => 'Test feedback with & symbols.']));
+    $response = $server->dispatch($request); $result = $response->get_data();
+    nta_test($response->get_status() === 200 && $result['reference'], 'Live feedback saved to private inbox without external handoff'); $ids[] = $result['id']; $thread_id = $result['id'];
+    $data = get_post_meta($thread_id, '_nta_feedback_data', true);
+    nta_test($data['user_id'] === $uid && $data['event_id'] === $event && $data['video_id'] && $data['channel'] === 'chat', 'Conversation captures event, occurrence, identity, email and timestamp on server');
+    nta_test($server->dispatch($request)->get_data()['id'] === $thread_id, 'Repeated conversation request is idempotent');
+    $read = new WP_REST_Request('GET', '/nta/v1/feedback/conversations/' . $thread_id);
+    nta_test(count($server->dispatch($read)->get_data()['messages']) === 1, 'Member can read their initial message');
+    $other = wp_insert_user(['user_login' => 'nta_other_' . wp_generate_password(8,false), 'user_pass' => wp_generate_password(30), 'role' => 'subscriber']); $users[] = $other;
+    wp_set_current_user($other);
+    nta_test($server->dispatch($read)->get_status() === 403, 'Another member cannot read the private conversation');
+    nta_test(count($server->dispatch(new WP_REST_Request('GET', '/nta/v1/feedback/conversations'))->get_data()) === 0, 'Another member inbox does not leak conversation summaries');
+    $manage = new WP_REST_Request('POST', '/nta/v1/feedback/conversations/' . $thread_id . '/manage'); $manage->set_header('Content-Type', 'application/json'); $manage->set_body('{"status":"resolved"}');
+    nta_test($server->dispatch($manage)->get_status() === 403, 'Members cannot assign or resolve conversations');
+    $responder = wp_insert_user(['user_login' => 'nta_responder_' . wp_generate_password(8,false), 'user_pass' => wp_generate_password(30), 'role' => 'nta_responder', 'user_email' => 'responder@example.invalid']); $users[] = $responder;
+    wp_set_current_user($responder);
+    nta_test(!nta_feedback_responder() && $server->dispatch($read)->get_status() === 403, 'Unverified responder cannot access the inbox');
+    update_user_meta($responder, '_nta_email_verified', 1);
+    nta_test(nta_feedback_responder() && !nta_member_is_staff($responder) && !user_can($responder, 'edit_posts'), 'Verified responder has frontend inbox access without WordPress staff privileges');
+    nta_test($server->dispatch($read)->get_status() === 200, 'Responder can read member messages');
+    $reply = new WP_REST_Request('POST', '/nta/v1/feedback/conversations/' . $thread_id); $reply->set_header('Content-Type','application/json');
+    $reply_token = wp_generate_uuid4(); $feedback_claims[] = 'nta_reply_claim_' . hash('sha256', $responder . ':' . $thread_id . ':' . $reply_token);
+    $reply->set_body(wp_json_encode(['message'=>'Thank you. We are looking into it.', 'token'=>$reply_token]));
+    nta_test($server->dispatch($reply)->get_data()['sent'] === true, 'Responder reply is persisted');
+    $server->dispatch($reply);
+    $messages = $server->dispatch($read)->get_data()['messages']; foreach (array_slice($messages, 1) as $message) $ids[] = $message['id'];
+    nta_test(count($messages) === 2 && $mail_count === 1, 'Reply retry is idempotent and invokes one notification with mail transport mocked');
+    $manage->set_body(wp_json_encode(['assigned'=>$responder,'status'=>'resolved']));
+    nta_test($server->dispatch($manage)->get_data()['status'] === 'resolved', 'Responder can assign and resolve conversation');
+    wp_set_current_user($uid);
+    $view = $server->dispatch($read)->get_data();
+    nta_test(count($view['messages']) === 2 && !empty($view['messages'][1]['responder']), 'Member can read the support reply and its sender');
+    update_user_meta($responder, '_nta_member_disabled', 1); wp_set_current_user($responder);
+    nta_test(!nta_feedback_responder() && $server->dispatch($read)->get_status() === 403, 'Disabled responder loses access immediately');
+    wp_set_current_user($uid);
+    $bad = wp_generate_uuid4(); $request->set_body(wp_json_encode(['token'=>$bad,'event'=>$event,'occurrence'=>'old-occurrence','message'=>'Stale event draft']));
+    nta_test($server->dispatch($request)->get_status() === 409, 'New messages cannot attach to a different event occurrence');
+    $contact_token = wp_generate_uuid4(); $feedback_claims[] = 'nta_chat_claim_' . hash('sha256', $uid . ':' . $contact_token);
+    $request->set_body(wp_json_encode(['token'=>$contact_token,'context'=>'contact','message'=>'An enquiry outside the live stream.']));
+    $contact_response = $server->dispatch($request); $ids[] = $contact_response->get_data()['id'];
+    nta_test($contact_response->get_status() === 200 && $contact_response->get_data()['title'] === 'General enquiry', 'Contact enquiries use a separate conversation without inventing a live event');
+    wp_set_current_user(0);
+    nta_test($server->dispatch($request)->get_status() === 401, 'Anonymous feedback submission denied');
+    WP_CLI::success($GLOBALS['nta_test_checks'] . ' integration checks passed; external YouTube and email calls were mocked.');
+} finally {
+    wp_set_current_user(0); remove_filter('pre_http_request', $http, 10); remove_filter('pre_wp_mail', $mail, 10);
+    foreach (array_merge($ids, $GLOBALS['nta_test_ids']) as $id) if (str_starts_with(get_post_field('post_title', $id), '[Platform test]') || in_array(get_post_type($id), ['nta_feedback', 'nta_chat_reply'], true)) wp_delete_post($id, true);
+    require_once ABSPATH . 'wp-admin/includes/user.php'; foreach ($users as $uid) wp_delete_user($uid);
+    foreach ($feedback_claims as $key) delete_option($key);
+    foreach ($options as $key => $value) { if ($value === null) delete_option($key); else update_option($key, $value); }
+    carbon_set_theme_option('nta_youtube_channel', $channel); carbon_set_theme_option('nta_youtube_api_key', $original_key);
+}

@@ -20,7 +20,7 @@ while (have_posts()) :
         'audio' => 'nta_audio',
     ];
     ?>
-    <?php if ($slug === 'meetings') : get_template_part('stream-section'); endif; ?>
+
     <section class="page-hero<?php echo $slug === 'about-us' ? ' about-hero' : ''; ?>">
         <div class="wrap">
             <?php if ($slug === 'about-us') : ?><div class="about-hero-copy"><?php endif; ?>
@@ -73,6 +73,7 @@ while (have_posts()) :
                 <?php endforeach; ?>
             </div>
         </section>
+        <?php get_template_part('template-parts/upcoming-events'); ?>
     <?php elseif ($slug === 'people-groups') : ?>
         <section class="section band-sand"><div class="wrap split">
             <div><p class="eyebrow">Men's People Group</p><h2>Hebronite</h2><p>Hebronites are men being strengthened to stand like a wall: committed to prayer, maturity, responsibility, and significant participation in the life of the church.</p></div>

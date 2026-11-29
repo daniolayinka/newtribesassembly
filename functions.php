@@ -27,6 +27,11 @@ add_action('carbon_fields_register_fields', function () {
   Container::make('theme_options','Header Settings')->set_page_menu_title('Header Settings')->add_fields([
     Field::make('image','nta_logo','Header logo')->set_value_type('id'),
     Field::make('select','nta_header_menu','Header menu')->set_options($menu_options),
+    Field::make('select','nta_header_action_type','Header action style')->set_options(['link'=>'Text button','account'=>'Member account icon','hidden'=>'Hidden'])->set_default_value('link'),
+    Field::make('select','nta_header_signin_page','Sign-in destination')->set_options('nta_header_page_options'),
+    Field::make('select','nta_header_account_page','Signed-in account destination')->set_options('nta_header_page_options'),
+    Field::make('text','nta_header_signin_label','Sign-in accessible label')->set_default_value('Sign in'),
+    Field::make('text','nta_header_account_label','Account accessible label')->set_default_value('My account'),
     Field::make('text','nta_header_cta_label','Header button label')->set_default_value('Join Us'),
     Field::make('text','nta_header_cta_url','Header button URL')->set_attribute('type','url')->set_default_value('/meetings/#sunday-worship'),
   ]);
@@ -93,8 +98,10 @@ add_filter('wp_nav_menu_items', function ($items, $args) {
   if (($args->menu_id ?? '') !== 'primary-navigation') {
     return $items;
   }
-  $label = nta_theme_option('nta_header_cta_label', 'Join Us');
-  $url = nta_theme_option('nta_header_cta_url', '/meetings/#sunday-worship');
+  $action = nta_header_action();
+  if (!$action || $action['type'] !== 'link') return $items;
+  $label = $action['label'];
+  $url = $action['url'];
   return $items . '<li class="mobile-nav-cta"><a href="' . esc_url($url) . '">' . esc_html($label) . '</a></li>';
 }, 10, 2);
 function nta_page_intro($slug){$copy=['about-us'=>'A kingdom community growing in truth, shared life, and the present purpose of God.','our-foundations'=>'The convictions that shape our worship, our relationships, and the way we serve.','meetings'=>'Gathered worship, the word, prayer, and life together.','people-groups'=>'People growing in shared responsibility, prayer, maturity, and meaningful participation in church life.','audio'=>'Listen to published audio messages and recordings.','videos'=>'Watch published video messages from New Tribes Assembly.'];return $copy[$slug]??'';}
@@ -298,3 +305,33 @@ function nta_slide_has_content($slide) {
 }
 
 require_once get_theme_file_path('inc/streams.php');
+
+// Platform presentation: business logic is loaded by the independent plugins.
+add_action('wp_enqueue_scripts', function () {
+    if (is_page('sign-in')) wp_enqueue_style('nta-signin', get_theme_file_uri('assets/sign-in.css'), ['nta-platform'], filemtime(get_theme_file_path('assets/sign-in.css')));
+    if (is_page(['streams', 'sign-in', 'account', 'learn', 'support', 'contact']) || is_singular(['nta_stream', 'nta_playlist', 'nta_course', 'nta_lesson', 'nta_path']) || is_page('meetings')) {
+        wp_enqueue_style('nta-platform', get_theme_file_uri('assets/platform.css'), [], filemtime(get_theme_file_path('assets/platform.css')));
+        wp_enqueue_script('nta-chat', get_theme_file_uri('assets/chat.js'), [], filemtime(get_theme_file_path('assets/chat.js')), true);
+        wp_enqueue_style('nta-chat', get_theme_file_uri('assets/chat.css'), [], filemtime(get_theme_file_path('assets/chat.css')));
+        wp_enqueue_script('nta-platform', get_theme_file_uri('assets/platform.js'), [], filemtime(get_theme_file_path('assets/platform.js')), true);
+    }
+});
+
+function nta_header_page_options() {
+    $options = [0 => 'Choose a page'];
+    foreach (get_pages(['post_status' => 'publish']) as $page) $options[$page->ID] = $page->post_title;
+    return $options;
+}
+function nta_header_action() {
+    $type = nta_theme_option('nta_header_action_type', 'link');
+    if ($type === 'hidden') return null;
+    if ($type === 'account') {
+        $member = is_user_logged_in() && function_exists('nta_member_is_staff') && !nta_member_is_staff();
+        $page = (int) nta_theme_option($member ? 'nta_header_account_page' : 'nta_header_signin_page');
+        if (!$page || get_post_status($page) !== 'publish' || get_post_type($page) !== 'page') return null;
+        $label = nta_theme_option($member ? 'nta_header_account_label' : 'nta_header_signin_label', get_the_title($page));
+        return ['type' => 'account', 'url' => get_permalink($page), 'label' => $label];
+    }
+    return ['type' => 'link', 'url' => nta_theme_option('nta_header_cta_url', '/meetings/#sunday-worship'), 'label' => nta_theme_option('nta_header_cta_label', 'Join Us')];
+}
+add_action('wp_enqueue_scripts', function () { if (nta_theme_option('nta_header_action_type') === 'account') wp_enqueue_style('dashicons'); });

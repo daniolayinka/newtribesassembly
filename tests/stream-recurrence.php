@@ -1,0 +1,38 @@
+<?php
+/** Calendar scheduling regression checks; no database fixtures or external calls. */
+if (!defined('WP_CLI') || !WP_CLI) exit;
+$checks = 0;
+$assert = static function ($condition, $message) use (&$checks) { if (!$condition) throw new RuntimeException($message); $checks++; WP_CLI::log('PASS ' . $message); };
+$time = static fn($date, $zone = 'Africa/Lagos') => (new DateTimeImmutable($date, new DateTimeZone($zone)))->getTimestamp();
+$event = ['id'=>123,'title'=>'Weekly gathering','start'=>$time('2026-12-06 09:00:00'),'end'=>$time('2026-12-06 12:30:00'),'timezone'=>'Africa/Lagos','video'=>'testLive001','repeat'=>'weekly','repeatInterval'=>1,'repeatUntil'=>''];
+$next = nta_stream_occurrence($event, $time('2026-12-05 12:00:00'));
+$assert($next['index'] === 0 && $next['start'] === $event['start'], 'Before first gathering, keep the saved start');
+$current = nta_stream_occurrence($event, $time('2026-12-06 10:00:00'));
+$assert($current['index'] === 0 && $current['end'] === $event['end'], 'Current recurring gathering retains its whole active window');
+$next = nta_stream_occurrence($event, $event['end']);
+$assert($next['index'] === 1 && $next['start'] === $time('2026-12-13 09:00:00'), 'At the exact end, count down to next week');
+$assert($next['occurrence'] !== $current['occurrence'] && $next['id'] === $current['id'], 'Reusable post has a distinct occurrence identity');
+$assert($next['video'] === '', 'A previous video override is not reused for later occurrences');
+$assert($next['end'] === $time('2026-12-13 12:30:00'), 'Next occurrence preserves local end time');
+$next = nta_stream_occurrence(array_merge($event,['repeatInterval'=>2]), $event['end']);
+$assert($next['start'] === $time('2026-12-20 09:00:00'), 'Every-two-weeks interval is respected');
+$next = nta_stream_occurrence($event, $time('2036-12-01 12:00:00'));
+$assert($next['start'] > $time('2036-12-01 12:00:00') && wp_date('w H:i', $next['start'],new DateTimeZone('Africa/Lagos')) === '0 09:00', 'Missed years advance directly without calendar drift');
+$ended = nta_stream_occurrence(array_merge($event,['repeatUntil'=>'2026-12-06']), $time('2026-12-07 10:00:00'));
+$assert($ended['index'] === 0 && nta_stream_select_event([$ended], $time('2026-12-07 10:00:00')) === null, 'Repeat-until stops the series after its last active window');
+$assert(nta_stream_occurrence(array_merge($event,['repeatUntil'=>'2026-12-05']), $event['start']) === null, 'End date before first start is rejected');
+$assert(nta_stream_occurrence(array_merge($event,['repeatUntil'=>'2026-02-30']), $event['start']) === null, 'Invalid repeat-until date is rejected');
+$daily = array_merge($event,['repeat'=>'daily','start'=>$time('2026-12-06 23:00:00'),'end'=>$time('2026-12-07 01:00:00')]);
+$assert(nta_stream_occurrence($daily,$time('2026-12-07 00:30:00'))['index'] === 0, 'Overnight daily gathering remains active after midnight');
+$assert(nta_stream_occurrence($daily,$daily['end'])['start'] === $time('2026-12-07 23:00:00'), 'Daily gathering advances after its overnight end');
+$assert(nta_stream_occurrence(array_merge($daily,['end'=>$time('2026-12-08 01:00:00')]),$daily['start']) === null, 'Overlapping recurrence windows are rejected');
+$dst = array_merge($event,['timezone'=>'America/New_York','start'=>$time('2026-03-01 09:00:00','America/New_York'),'end'=>$time('2026-03-01 12:00:00','America/New_York')]);
+$after = nta_stream_occurrence($dst,$time('2026-03-02 00:00:00','America/New_York'));
+$assert(wp_date('Y-m-d H:i',$after['start'],new DateTimeZone('America/New_York')) === '2026-03-08 09:00', 'Weekly recurrence preserves wall-clock time across daylight saving');
+$assert($after['start'] - $dst['start'] === 167 * HOUR_IN_SECONDS, 'Calendar week can be 167 hours across DST');
+$earlier = ['id'=>124,'start'=>$time('2026-12-08 09:00:00'),'end'=>$time('2026-12-08 12:00:00')];
+$series = nta_stream_occurrence($event,$time('2026-12-07 00:00:00'));
+$assert(nta_stream_select_event([$earlier,$series],$time('2026-12-07 00:00:00'))['id']===124, 'Earlier one-off event still wins over the next recurring event');
+$once = nta_stream_occurrence(array_merge($event,['repeat'=>'none']),$time('2026-12-07 00:00:00'));
+$assert($once['start']===$event['start'] && !$once['recurring'], 'Existing one-off schedules are unchanged');
+WP_CLI::success($checks . ' recurrence checks passed.');

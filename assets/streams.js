@@ -1,3 +1,8 @@
+/** Kept independent of the browser so duration boundaries can be checked directly. */
+function ntaStreamCountdownParts(seconds) {
+  const total = Math.max(0, Math.ceil(seconds));
+  return {days: Math.floor(total / 86400), hours: Math.floor(total % 86400 / 3600), minutes: Math.floor(total % 3600 / 60), seconds: total % 60};
+}
 (() => {
   const root = document.querySelector('[data-nta-stream]');
   if (!root) return;
@@ -5,19 +10,25 @@
   const image = root.querySelector('[data-stream-image]');
   const status = root.querySelector('[data-stream-status]');
   const counter = root.querySelector('[data-stream-countdown]');
+  const startDate = root.querySelector('[data-stream-start]');
   const message = root.querySelector('[data-stream-message]');
   const refresh = root.querySelector('[data-stream-refresh]');
   const feedback = root.querySelector('[data-stream-feedback]');
   const player = root.querySelector('[data-stream-player]');
-  let event = null, offset = 0, playing = '', timer, inFlight = false;
+  const controls = root.querySelector('[data-stream-controls]');
+  let event = null, clockAt = performance.now(), serverAt = Date.now() / 1000, playing = '', timer, inFlight = false;
+  const serverNow = () => serverAt + (performance.now() - clockAt) / 1000;
   const labels = {countdown: 'Scheduled Stream', waiting: 'Starting soon', live: 'Live now', ended: 'This gathering has ended.', empty: 'Join our next gathering.'};
   function tick() {
+    if (event && event.state !== 'ended' && serverNow() >= event.end) { render({...event, state: 'ended', confirmed: true, serverTime: serverNow()}); poll(); return; }
     if (!event || !['countdown', 'waiting'].includes(event.state)) return;
-    const seconds = Math.max(0, Math.ceil(event.start - (Date.now() / 1000 + offset)));
-    const days = Math.floor(seconds / 86400);
-    const hours = Math.floor(seconds % 86400 / 3600);
-    const minutes = Math.floor(seconds % 3600 / 60);
-    counter.textContent = `${days ? String(days).padStart(2, '0') + 'd ' : ''}${[hours, minutes, seconds % 60].map(v => String(v).padStart(2, '0')).join(':')}`;
+    const seconds = Math.max(0, Math.ceil(event.start - (serverNow())));
+    const parts = ntaStreamCountdownParts(seconds);
+    for (const [unit, value] of Object.entries(parts)) {
+      const label = counter.querySelector(`[data-stream-unit="${unit}"]`);
+      if (label) label.textContent = String(value).padStart(2, '0');
+    }
+    counter.setAttribute('aria-label', Object.entries(parts).map(([unit, value]) => `${value} ${value === 1 ? unit.slice(0, -1) : unit}`).join(', ') + ' until the gathering');
     if (seconds === 0) {
       status.textContent = labels.waiting;
       message.textContent = 'We’ll begin here as soon as the broadcast is live.';
@@ -25,12 +36,26 @@
   }
   function render(next) {
     // Do not interrupt a confirmed live player during a temporary YouTube API failure.
-    if (event?.state === 'live' && next.id === event.id && next.confirmed === false) next.state = 'live';
+    if (event?.state === 'live' && next.id === event.id && next.occurrence === event.occurrence && next.confirmed === false && serverNow() < event.end) { next.state = 'live'; next.video = event.video; }
+    const previous = event;
+    if (next.state === 'empty' && previous && serverNow() >= previous.end) {
+      next = {...previous, state: 'ended', serverTime: next.serverTime, confirmed: true};
+    }
+    root.hidden = next.state === 'empty';
     event = next;
-    offset = next.serverTime - Date.now() / 1000;
+    window.dispatchEvent(new CustomEvent('nta:stream', {detail: next}));
+    const feedbackButton = root.querySelector('[data-open-feedback]');
+    document.querySelectorAll('[data-open-feedback]').forEach(button => { button.hidden = next.state !== 'live'; });
+    serverAt = next.serverTime; clockAt = performance.now();
     const live = next.state === 'live';
     root.dataset.streamState = next.state;
+    if (controls) controls.hidden = live;
+    root.setAttribute('aria-label', live ? 'Live broadcast' : 'Online gathering. Focus to reveal stream controls.');
     status.textContent = labels[next.state] || labels.waiting;
+    if (startDate && next.start) {
+      startDate.dateTime = new Date(next.start * 1000).toISOString();
+      startDate.textContent = new Intl.DateTimeFormat('en-GB', {weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true,timeZoneName:'short',timeZone:next.timezone || 'UTC'}).format(new Date(next.start * 1000));
+    }
     message.hidden = ['countdown', 'waiting'].includes(next.state);
     counter.hidden = !['countdown', 'waiting'].includes(next.state);
     poster.hidden = live;

@@ -8,10 +8,9 @@
 <body <?php body_class(); ?>>
 <?php
 $logo = (int) nta_theme_option('nta_logo');
-$cta_label = nta_theme_option('nta_header_cta_label', 'Join Worship Service');
-$cta_url = nta_theme_option('nta_header_cta_url', '/meetings/#sunday-worship');
+$header_action = nta_header_action();
 ?>
-<header class="site-header">
+<header class="site-header<?php if (($header_action['type'] ?? '') === 'account') echo ' has-account-action'; ?>">
     <div class="wrap">
         <a class="brand" href="<?php echo esc_url(home_url('/')); ?>">
             <?php if ($logo): ?>
@@ -25,7 +24,11 @@ $cta_url = nta_theme_option('nta_header_cta_url', '/meetings/#sunday-worship');
             <span class="screen-reader-text">Open menu</span>
         </button>
         <?php nta_menu(); ?>
-        <a class="button header-cta" data-aos="fade-left" data-aos-duration="600" href="<?php echo esc_url($cta_url); ?>"><?php echo esc_html($cta_label); ?></a>
+        <?php if (($header_action['type'] ?? '') === 'account') : ?>
+            <a class="header-account" href="<?php echo esc_url($header_action['url']); ?>" aria-label="<?php echo esc_attr($header_action['label']); ?>" title="<?php echo esc_attr($header_action['label']); ?>"><span class="dashicons dashicons-admin-users" aria-hidden="true"></span><span class="header-account-label"><?php echo esc_html($header_action['label']); ?></span></a>
+        <?php elseif ($header_action) : ?>
+            <a class="button header-cta" data-aos="fade-left" data-aos-duration="600" href="<?php echo esc_url($header_action['url']); ?>"><?php echo esc_html($header_action['label']); ?></a>
+        <?php endif; ?>
     </div>
 </header>
 <main>

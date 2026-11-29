@@ -1,43 +1,38 @@
-# Scheduled YouTube streams
+# Streams and events — current implementation
 
-## Setup
+Streams and Meetings are now separate. Business logic lives in **NTA Streams & Events**; theme templates provide the player and page layouts. See [PLATFORM.md](PLATFORM.md) for installation, credentials, cache exclusions, membership, feedback and native learning.
 
-1. In Google Cloud, enable YouTube Data API v3 and create an API key. Restrict it to YouTube Data API v3 and the hosting server's outbound IP address.
-2. Save the key under WordPress **Meeting Settings → YouTube Data API key**. Alternatively define `NTA_YOUTUBE_API_KEY` in wp-config.php. Never commit the key. Local and production need their own configuration; local IP restrictions must allow local server requests.
-3. Under **Meeting Settings → YouTube channel**, save the channel URL, @handle, or UC channel ID once. The default is `https://www.youtube.com/@NewtribesAssembly`.
-4. In WordPress, go to **Streams → Add Stream**. Add the **Stream title**, featured image, timezone, and start date/time. Leave the YouTube video override empty for automatic channel detection. Publish the entry immediately; the Stream schedule date controls the countdown, not WordPress's publish date.
-5. In YouTube Studio, use a Public broadcast with embedding enabled. Connect OBS to YouTube using its account connection or saved stream key. Enable YouTube auto-start and auto-stop if you want OBS start/stop to publish/end the broadcast automatically. Verify those controls in Live Control Room. No advance YouTube scheduling is required for channel discovery.
-6. For a specific or unlisted broadcast, optionally enter its exact video URL. That overrides channel discovery for the entry.
+- `/streams/` is the central player and upcoming-event/playlist hub.
+- `/meetings/` contains the regular meeting schedule plus upcoming events.
+- `/events/<slug>/` contains each event's details and current status, linking to Streams.
+- `/playlists/<slug>/` provides a playlist player and paginated video list without page changes when selecting a video.
 
-This integration discovers the active public broadcast on the configured channel; it does not create broadcasts on YouTube or start an encoder. It replaces the previous manually embedded Meetings player. Existing legacy embed settings remain in the database but are no longer used.
+Each event has a title, featured image, timezone, start and end. A currently active event wins; otherwise the nearest future event is selected. The hero is omitted when neither exists. Legacy events without an end use a temporary 12-hour window; edit these before reuse.
 
-## Visitor flow
+Within an event window, an ended YouTube video returns to Starting soon with zero countdown and a refresh button. It does not end the event. A new live video can replace the ended session on the same channel. At the scheduled end, the currently watching browser shows the ended state; the next request can select a later upcoming event. Event detail pages retain their ended message. Extend the scheduled end if needed; website timing does not control OBS or stop YouTube broadcasts.
 
-- Before the scheduled time: thumbnail and countdown.
-- At zero without a detected live broadcast: thumbnail, `00:00:00`, and **Starting soon**. The countdown never becomes negative.
-- Confirmed live: YouTube player with controls and fullscreen. Muted autoplay is requested; browser restrictions still apply. Visitors enable sound in the player.
-- Confirmed ended: player removed, thumbnail restored, **This gathering has ended**, and **Browse messages** linking to `/downloads/`. The ended result is remembered for that video ID.
-- No published valid stream: a general invitation and meeting details.
-- No API key, invalid video, non-embeddable video, or unavailable API: countdown/waiting remains; there is no assumed live state based solely on the clock. An already-playing browser preserves the player through temporary API lookup failures.
+Automatic discovery requires the existing YouTube Data API key and channel configuration under Meeting Settings. The default channel is `https://www.youtube.com/@NewtribesAssembly`. Discovery begins at the scheduled start and searches only inside the active event window. A specific video override remains optional. Public, embeddable streams can be discovered automatically; a specific override can support an unlisted stream.
 
-The most recently scheduled past gathering remains selected for a 12-hour service window, including its ended message. After that, the next upcoming gathering is selected if available. With no upcoming gathering the latest past entry stays selected. Draft, password-protected, and invalid-date entries are excluded. The optional video override uses the existing YouTube URL parser. Set an entry to Draft to remove it from selection.
+The browser polls every 30 seconds while visible and every 60 seconds in the background. Status lookups are shared for 45 seconds, discovery results for three minutes. Manual refresh has a shared one-minute cooldown. A daily shared search ceiling prevents repeated visitors from exhausting channel-discovery quota. Transition timing depends on these caches and YouTube's API; it is not instantaneous. Existing playback is preserved through temporary API failures before the event end.
 
-## Operation
+Do not commit API keys. The browser sees only event information and video IDs. Keep Streams, event pages and `/wp-json/nta/v1/stream*` dynamic in Breeze/Varnish/CDN rules. Running the platform installer retires the old Streams → Meetings redirect and installs the expanded cache guard.
 
-Channel discovery starts 30 minutes before the scheduled start and continues up to four hours after it. It searches for public, embeddable live videos and caches discovery results for three minutes across all visitors. Once a live video is found, its ID is attached to that Stream entry; subsequent checks use the cheaper direct video lookup, and its ended state is retained. Create a new Stream entry for the next broadcast. A title entered in WordPress is preserved; YouTube's title does not replace it. Discovery uses YouTube's Search Queries quota, so do not poll continuously outside service windows. Check quota usage in Google Cloud if many services share the same API project.
+Local automated checks mock YouTube and external mail; real OBS restart detection still needs verification during a public broadcast. See the platform guide for the complete validation boundary.
 
-The browser checks the site's `/wp-json/nta/v1/stream` endpoint every 30 seconds while visible and every 60 seconds in the background. YouTube responses are shared server-side for 45 seconds (ended results persist), so direct video status switches can take around a minute or more, while initial channel discovery can take around three to four minutes; it is not instantaneous. The API key is never included in the browser payload. Keep this REST route out of any CDN/page-cache rules; its response sends `Cache-Control: no-store`.
+## Hero presentation and countdown
 
-## Validation
+The desktop media height shares the homepage's `--nta-hero-height` token (560px), capped by the available height on short screens. Phones use a smaller cap of 400px. Artwork uses `object-fit: contain`; the live iframe remains 16:9 inside the viewport with fullscreen enabled. HTML image dimensions use attachment metadata.
 
-Local PHP/JS syntax and whitespace checks passed. Mocked YouTube responses covered upcoming, delayed, live, ended, missing, and non-embeddable videos; URL/date validation and timezone conversion were checked. Client checks covered zero countdown, player insertion without restarting on each poll, API-failure continuity, and ended CTA/player removal. Desktop countdown and ended views and the 390px delayed-start view were inspected. Temporary test stream entries were removed. The saved local API key successfully resolved @NewtribesAssembly to UCVBIMpuFGmjBLAPjK-Srh9Q and performed a real live search; no active public embeddable broadcast was returned. Mocked channel tests verified no video URL required, retained Stream title, service-window gating, cached discovery, remembered video ID, and the live-to-ended transition. Real OBS live-to-ended playback remains to be verified during a public broadcast.
+The status, full start weekday/date/time/timezone, labelled Days/Hours/Minutes/Seconds countdown, refresh control and Browse messages action form one compact overlay. It appears on hover or keyboard focus; touch/coarse-pointer devices keep it visible. During live playback it sits at the top to leave YouTube's bottom controls accessible. View meeting details remains removed.
 
-## Visitor refresh and cache protection
+Countdown duration is calibrated to server time and advanced with a monotonic browser clock. It never becomes negative. The editor's saved start and selected timezone remain the source of truth; the frontend does not infer a weekday from the event title or change the schedule. `node tests/stream-countdown.cjs` checks day/hour boundaries and zero behaviour.
 
-The Meetings poster includes **Check for live stream**. It POSTs to `/wp-json/nta/v1/stream/refresh`, clears only the selected stream's YouTube lookup/discovery caches, and returns the updated state. The result is announced inline. A shared one-minute cooldown prevents repeated visitors from forcing simultaneous searches. Channel discovery also has a shared 90-search daily ceiling, reset at midnight Pacific time, leaving headroom under YouTube's default search limit. The button does not purge the site's general cache or bypass the published entry's service window.
+## Recurring gatherings
 
-The Meetings page and stream API responses send no-store/no-cache. Breeze's JS exclusion filter protects streams.js. Install `deployment/mu-plugins/nta-live-cache-bypass.php` in `wp-content/mu-plugins/` as an additional early cache guard, and exclude Meetings plus `/wp-json/nta/v1/stream(.*)` in Breeze's Never Cache URLs. Keep streams.js out of minification and JS delay.
+In **Streams → Edit Stream → Stream schedule**, select **Repeat schedule → Weekly** or **Daily**. **Repeat every** sets the interval (1–52 weeks/days); **Repeat until** optionally limits the last occurrence's start date. The first start and end define the local weekday, time and duration. For Sunday gatherings, choose a Sunday as the first start date. The existing one-off events remain one-off until you enable repeat.
 
-Production review on 21 November 2026: Breeze 2.6.5 was activated during the review; Object Cache Pro was already active. JS minification/grouping/delay were off. The Meetings response initially showed `X-Cache: HIT` and `Age: 10666`. Saved exclusions were added, the MU cache guard installed, Breeze configuration regenerated, and the Meetings page's cache purged through Breeze/Varnish. Two consecutive anonymous production requests then returned `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`, `Age: 0`, and `X-Cache: MISS`. Settings backup: `/home/master/nta-live-cache-20261121-061323/` outside the web root. The stream feature/refresh button itself remains theme source pending Git deployment; production's stream REST route was still 404 before that deployment.
+The site computes the current or nearest next occurrence without rewriting the original dates, creating duplicate posts or relying on WP-Cron. At one occurrence's scheduled end it counts down to the next. An earlier separate event still takes priority, and active events take priority over future ones. The title/artwork are reused and can be changed at any time. One current/next card per recurring series is listed, and the series uses the same public event URL.
 
-Manual refresh validation: a cached negative discovery was replaced with a newly detected live video in a mocked integration check; the REST POST response carried no-store headers; repeated requests returned the cooldown message; browser interaction showed the result and disabled the button temporarily. No real live broadcast was started by these checks.
+A specific video override applies only to the first occurrence. Leave it blank for normal channel detection across repeats. Completed/previous-occurrence video IDs are excluded from later discovery even if a previous video remains live. Each occurrence has an identity based on post ID and start timestamp; feedback records retain that identity and date, and old drafts cannot silently attach to a later occurrence. Calendar arithmetic preserves local times across daylight-saving changes. Overlapping repeat windows, invalid repeat-until dates and stop dates before the first start are hidden and flagged in the editor.
+
+Run `wp eval-file tests/stream-recurrence.php` for scheduling checks, plus `wp eval-file tests/platform-integration.php` for mocked YouTube/feedback checks.
