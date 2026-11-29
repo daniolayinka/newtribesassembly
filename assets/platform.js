@@ -6,12 +6,6 @@
     passwordToggle.textContent = show ? 'Hide' : 'Show';
     passwordToggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
   });
-  document.querySelectorAll('[data-auth-register], [data-auth-recovery]').forEach(link => link.addEventListener('click', e => {
-    e.preventDefault(); const help = document.getElementById('member-help'); help.open = true;
-    help.querySelector('select[name="mode"]').value = link.hasAttribute('data-auth-recovery') ? 'recover' : 'register';
-    help.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start'});
-    help.querySelector('input[type="tel"]').focus({preventScroll: true});
-  }));
   const eventStatus = document.querySelector('[data-event-status]');
   if (eventStatus) {
     async function updateEvent() {
@@ -26,7 +20,7 @@
           if (schedule) schedule.textContent = `${format.format(new Date(current.start * 1000))} – ${format.format(new Date(current.end * 1000))}`;
         }
         const start = Number(eventStatus.dataset.start), end = Number(eventStatus.dataset.end);
-        eventStatus.textContent = !start || !end ? 'Schedule to be confirmed' : now >= end ? 'This meeting has ended' : now < start ? 'Scheduled stream' : current.id === Number(eventStatus.dataset.eventId) && current.state === 'live' ? 'Live now' : 'Starting soon';
+        eventStatus.textContent = !start || !end ? 'Schedule to be confirmed' : now >= end ? 'This meeting has ended' : current.id === Number(eventStatus.dataset.eventId) && current.state === 'live' ? 'Live now' : now < start ? 'Scheduled stream' : 'Starting soon';
       } catch (_) { /* Retain the last server-rendered status. */ }
     }
     updateEvent(); setInterval(() => { if (!document.hidden) updateEvent(); }, 30000);

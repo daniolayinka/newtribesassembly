@@ -1,7 +1,6 @@
 <?php
 /** Local-only integration checks. Run: wp eval-file tests/platform-integration.php */
 if (!defined('WP_CLI') || !WP_CLI || !str_ends_with(wp_parse_url(home_url(), PHP_URL_HOST), '.test')) exit('Local .test environment required.');
-foreach (['NTA_TWILIO_SID', 'NTA_TWILIO_TOKEN', 'NTA_TWILIO_VERIFY_SERVICE'] as $constant) if (!defined($constant)) define($constant, 'local-fixture');
 $ids = []; $users = []; $GLOBALS['nta_test_ids'] = []; $GLOBALS['nta_test_checks'] = 0;
 function nta_test($condition, $message) { if (!$condition) throw new RuntimeException($message); $GLOBALS['nta_test_checks']++; WP_CLI::log('PASS ' . $message); }
 function nta_fixture($type, $title, $meta = []) {
@@ -13,15 +12,11 @@ $options = []; foreach (['nta_feedback_whatsapp', 'nta_feedback_email', 'nta_sea
 $channel = carbon_get_theme_option('nta_youtube_channel');
 $now = time(); $live_id = 'testLive001'; $second_id = 'testLive002'; $states = [$live_id => 'live', $second_id => 'live']; $search_id = $second_id; $mail_count = 0;
 $http = function ($pre, $args, $url) use (&$states, &$search_id) {
-    if (str_starts_with($url, 'https://verify.twilio.com/')) {
-        $status = isset($args['body']['Code']) ? ($args['body']['Code'] === '123456' ? 'approved' : 'pending') : 'pending';
-        return ['response' => ['code' => 200], 'body' => wp_json_encode(['status' => $status]), 'headers' => []];
-    }
     if (!str_starts_with($url, 'https://www.googleapis.com/youtube/v3/')) return $pre;
     parse_str(wp_parse_url($url, PHP_URL_QUERY) ?: '', $query);
     if (str_contains($url, '/videos?')) {
         $state = $states[$query['id']] ?? 'unknown';
-        $item = ['snippet' => ['liveBroadcastContent' => $state === 'live' ? 'live' : 'none'], 'status' => ['embeddable' => true], 'liveStreamingDetails' => ['actualStartTime' => gmdate('c', time() - 60)]];
+        $item = ['snippet' => ['liveBroadcastContent' => in_array($state, ['live','upcoming'], true) ? $state : 'none'], 'status' => ['embeddable' => true], 'liveStreamingDetails' => ['actualStartTime' => gmdate('c', time() - 60)]];
         if ($state === 'ended') $item['liveStreamingDetails']['actualEndTime'] = gmdate('c');
         $body = ['items' => [$item]];
     } elseif (str_contains($url, '/search?')) $body = ['items' => $search_id ? [['id' => ['videoId' => $search_id]]] : []];
@@ -40,11 +35,29 @@ try {
     nta_test(nta_stream_select_event([$past, $active, $future], $now)['id'] === 3, 'Active window takes priority');
     nta_test(nta_stream_select_event([$past], $now) === null, 'Expired event does not leave an indefinite hero');
     nta_test(nta_stream_select_event([$active], $active['end']) === null, 'End boundary is exclusive');
-    nta_test(nta_member_phone('08031234567') === '+2348031234567' && nta_member_phone('+23408031234567') === '', 'Local phone is normalized and malformed Nigerian international number rejected');
-    nta_test(!nta_member_phone('invalid'), 'Invalid phone rejected');
-    nta_test(nta_member_verify('+2348031234567') && nta_member_verify('+2348031234567', '123456') && !nta_member_verify('+2348031234567', '000000'), 'Twilio adapter accepts approved codes and rejects unapproved codes (mocked)');
     nta_test(nta_member_return('https://untrusted.example/') === home_url('/account/'), 'External authentication return URL rejected');
     $event = nta_fixture('nta_stream', 'Gathering', ['nta_stream_timezone' => 'UTC', 'nta_stream_start' => gmdate('Y-m-d H:i:s', $now - 60), 'nta_stream_end' => gmdate('Y-m-d H:i:s', $now + 300), 'nta_stream_url' => 'https://youtu.be/' . $live_id]);
+    carbon_set_post_meta($event, 'nta_stream_start', gmdate('Y-m-d H:i:s', $now + 600));
+    carbon_set_post_meta($event, 'nta_stream_end', gmdate('Y-m-d H:i:s', $now + 1800));
+    $states[$live_id] = 'upcoming'; $search_id = '';
+    nta_test(nta_stream_payload(true)['state'] === 'countdown', 'Upcoming video retains countdown before scheduled start');
+    $states[$live_id] = 'unknown';
+    $unconfirmed = nta_stream_payload(true);
+    nta_test($unconfirmed['state'] === 'countdown' && !$unconfirmed['confirmed'], 'Unconfirmed pre-start video does not start playback');
+    $states[$live_id] = 'live';
+    $early = nta_stream_payload(true);
+    nta_test($early['state'] === 'live' && $early['video'] === $live_id && $early['start'] > time(), 'Specific broadcast replaces countdown when it starts early');
+    foreach (['_nta_stream_detected_video', '_nta_stream_detected_occurrence', '_nta_stream_detected_channel', '_nta_stream_video_occurrences'] as $meta) delete_post_meta($event, $meta);
+    carbon_set_post_meta($event, 'nta_stream_url', ''); $search_id = $second_id;
+    $early = nta_stream_payload(true);
+    nta_test($early['state'] === 'live' && $early['video'] === $second_id && $early['start'] > time(), 'Channel detection finds an early live broadcast without a video override');
+    $states[$second_id] = 'ended'; $search_id = '';
+    nta_test(nta_stream_payload(true)['state'] === 'waiting', 'Interrupted early broadcast waits for replacement instead of restarting countdown');
+    foreach (['_nta_stream_detected_video', '_nta_stream_detected_occurrence', '_nta_stream_detected_channel', '_nta_stream_video_occurrences', '_nta_stream_completed_videos'] as $meta) delete_post_meta($event, $meta);
+    carbon_set_post_meta($event, 'nta_stream_start', gmdate('Y-m-d H:i:s', $now - 60));
+    carbon_set_post_meta($event, 'nta_stream_end', gmdate('Y-m-d H:i:s', $now + 300));
+    carbon_set_post_meta($event, 'nta_stream_url', 'https://youtu.be/' . $live_id);
+    $states[$live_id] = 'live'; $states[$second_id] = 'live'; $search_id = $second_id;
     nta_test(nta_stream_payload(true)['state'] === 'live', 'Live broadcast detected within event window');
     $states[$live_id] = 'ended';
     $payload = nta_stream_payload(true);
@@ -71,8 +84,7 @@ try {
     $list = nta_playlist_videos($playlist);
     nta_test(count($list['videos']) === 1 && $list['next'] === 'next-page', 'Playlist exposes pagination without truncating video list');
     $uid = wp_insert_user(['user_login' => 'nta_test_' . wp_generate_password(8, false), 'user_pass' => wp_generate_password(30), 'role' => 'subscriber', 'user_email' => 'fixture@example.invalid']); $users[] = $uid;
-    update_user_meta($uid, '_nta_verified_phone', '+2348031234567'); update_user_meta($uid, '_nta_google_email', 'fixture@example.invalid'); wp_set_current_user($uid);
-    nta_test(nta_member_phone_user('+2348031234567')->ID === $uid, 'Phone and Google identity share a WordPress account');
+    update_user_meta($uid, '_nta_google_email', 'fixture@example.invalid'); wp_set_current_user($uid);
     nta_test(!nta_member_is_staff($uid), 'Subscriber is treated as a frontend member');
     nta_test(apply_filters('show_admin_bar', true) === false, 'Member toolbar is hidden');
     nta_test(nta_member_return(admin_url()) === home_url('/account/'), 'Member return URL cannot enter the dashboard');

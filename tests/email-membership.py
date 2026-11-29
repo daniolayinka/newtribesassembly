@@ -60,3 +60,9 @@ url=re.search(r'https://\S+mode=reset\S+',mail[-1]['message']).group(0);q=urllib
 reset=client();r=form(reset,'email_reset',key=q['key'][0],login=q['login'][0],password=password+'new');assert r.url==base+'/account/';r.read()
 r=form(client(),'email_reset',key=q['key'][0],login=q['login'][0],password=password+'again');assert 'reset_invalid' in r.url
 print('PASS Email recovery resets password and the reset link cannot be reused')
+
+for old_mode in ['login','code','register','recover','link']:
+ r=form(client(),old_mode,phone='+2348098765432',password=password)
+ assert 'notice=credentials' in r.url,(old_mode,r.url)
+ r.read()
+print('PASS Retired phone login, SMS, registration, recovery and linking handlers reject requests')

@@ -17,9 +17,17 @@ add_action('admin_menu', function () {
         echo '<p>New stream feedback is delivered to the frontend support inbox. Configure mail transport for invitations, verification and reply notifications. WhatsApp is retained only for historical records.</p>'; submit_button(); echo '</form></div>';
     });
 });
+/** Historical WhatsApp settings are independent of member authentication. */
+function nta_feedback_legacy_phone($value) {
+    $phone = preg_replace('/[\s().-]/', '', (string) $value);
+    if (preg_match('/^0[789]\d{9}$/D', $phone)) $phone = '+234' . substr($phone, 1);
+    elseif (preg_match('/^234[789]\d{9}$/D', $phone)) $phone = '+' . $phone;
+    if (str_starts_with($phone, '+234') && !preg_match('/^\+234[789]\d{9}$/D', $phone)) return '';
+    return preg_match('/^\+[1-9]\d{7,14}$/D', $phone) ? $phone : '';
+}
 add_action('admin_init', function () {
     register_setting('nta_feedback', 'nta_feedback_whatsapp', ['sanitize_callback' => function ($value) {
-        $phone = function_exists('nta_member_phone') ? nta_member_phone($value) : '';
+        $phone = nta_feedback_legacy_phone($value);
         if ($value && !$phone) add_settings_error('nta_feedback_whatsapp', 'invalid', 'Enter a valid international WhatsApp number.');
         return ltrim($phone, '+');
     }]);

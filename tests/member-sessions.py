@@ -10,7 +10,7 @@ assert 'id="wpadminbar"' not in public and '>Dashboard</a>' not in public and 'a
 assert client.open(base+'/wp-admin/').url==base+'/wp-admin/'
 print('PASS Admin remains logged into wp-admin while public site is a signed-out visitor')
 page=client.open(base+'/sign-in/').read().decode();nonce=re.search(r'name="_wpnonce" value="([^"]+)"',page).group(1)
-body=urllib.parse.urlencode({'action':'nta_member','mode':'login','phone':f['phone'],'password':f['password'],'_wpnonce':nonce,'return_to':base+'/account/'}).encode()
+body=urllib.parse.urlencode({'action':'nta_member','mode':'email_login','email':f['email'],'password':f['password'],'_wpnonce':nonce,'return_to':base+'/account/'}).encode()
 r=client.open(base+'/wp-admin/admin-post.php',body);page=r.read().decode()
 assert r.url==base+'/account/' and 'Independent member fixture' in page
 assert client.open(base+'/wp-admin/').url==base+'/wp-admin/'
@@ -28,7 +28,7 @@ assert '/sign-in/' in client.open(base+'/account/').url
 assert client.open(base+'/wp-admin/').url==base+'/wp-admin/'
 print('PASS Member logout leaves the admin session signed in')
 page=client.open(base+'/sign-in/').read().decode();nonce=re.search(r'name="_wpnonce" value="([^"]+)"',page).group(1)
-body=urllib.parse.urlencode({'action':'nta_member','mode':'login','phone':f['phone'],'password':f['password'],'_wpnonce':nonce,'return_to':base+'/account/'}).encode()
+body=urllib.parse.urlencode({'action':'nta_member','mode':'email_login','email':f['email'],'password':f['password'],'_wpnonce':nonce,'return_to':base+'/account/'}).encode()
 member_page=client.open(base+'/wp-admin/admin-post.php',body).read().decode()
 admin_page=client.open(base+'/wp-admin/').read().decode()
 admin_logout=html.unescape(re.search(r"https://[^\"'\s<>]+wp-login\.php\?action=logout[^\"'\s<>]*",admin_page).group(0))

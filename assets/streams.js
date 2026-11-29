@@ -22,7 +22,7 @@ function ntaStreamCountdownParts(seconds) {
   function tick() {
     if (event && event.state !== 'ended' && serverNow() >= event.end) { render({...event, state: 'ended', confirmed: true, serverTime: serverNow()}); poll(); return; }
     if (!event || !['countdown', 'waiting'].includes(event.state)) return;
-    const seconds = Math.max(0, Math.ceil(event.start - (serverNow())));
+    const seconds = event.state === 'waiting' ? 0 : Math.max(0, Math.ceil(event.start - serverNow()));
     const parts = ntaStreamCountdownParts(seconds);
     for (const [unit, value] of Object.entries(parts)) {
       const label = counter.querySelector(`[data-stream-unit="${unit}"]`);

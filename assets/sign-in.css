@@ -30,7 +30,6 @@
 .nta-signin-footnote{font:400 10px/1.6 Arial,sans-serif;text-align:center;color:#8b949a;margin:23px 0 0;padding-top:17px;border-top:1px solid #edf0f1}
 .nta-signin-back{font:400 11px/1.5 Arial,sans-serif;color:#6b7984;text-decoration:none;margin-top:20px}.nta-signin-back:hover{text-decoration:underline}
 .nta-signin-alert{font:400 12px/1.7 Arial,sans-serif;background:#f7f0e3;border-left:2px solid #ac813a;padding:12px 14px;margin-top:18px;color:#634d2c}
-.nta-signin-help{margin-top:18px;padding-top:16px;border-top:1px solid #e9ecee;scroll-margin-top:110px;font:400 13px/1.6 Arial,sans-serif}.nta-signin-help summary{cursor:pointer;color:#314759;font-size:11px}.nta-signin-help .nta-auth-submit{margin-top:0}.nta-signin-help .nta-form{gap:14px}.nta-signin-help .nta-form input,.nta-signin-help .nta-form select{font-size:14px;padding:10px}.nta-signin-help .nta-form label{font-size:12px}
 @media(max-width:760px){.nta-signin-page{padding:28px 18px 26px;justify-content:flex-start;min-height:calc(100svh - 64px)}.nta-signin-shell{display:block;max-width:450px;border-radius:6px}.nta-signin-story{display:none}.nta-signin-panel{padding:30px 26px 24px}.nta-signin-heading h1{font-size:30px}.nta-signin-heading>p:last-child{font-size:13px}.nta-signin-form{margin-top:24px}.nta-signin-form input{font-size:16px}.nta-signin-back{margin-top:20px}.nta-signin-heading .nta-signin-kicker{margin-bottom:12px}}
 @media(min-width:761px) and (max-height:780px){.nta-signin-page{padding-block:26px 22px}.nta-signin-story{min-height:535px}.nta-signin-panel{padding-top:30px}}
 

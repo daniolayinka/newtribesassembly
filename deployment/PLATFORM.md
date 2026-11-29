@@ -33,9 +33,6 @@ Add real values in `wp-config.php` before its stop-editing line. Do not commit t
 ```php
 define('NTA_GOOGLE_CLIENT_ID', 'YOUR_WEB_APPLICATION_CLIENT_ID');
 define('NTA_GOOGLE_CLIENT_SECRET', 'YOUR_CLIENT_SECRET');
-define('NTA_TWILIO_SID', 'YOUR_ACCOUNT_SID');
-define('NTA_TWILIO_TOKEN', 'YOUR_AUTH_TOKEN');
-define('NTA_TWILIO_VERIFY_SERVICE', 'YOUR_VERIFY_SERVICE_SID');
 ```
 
 ### Google
@@ -50,13 +47,9 @@ For a separate local client, add:
 
 The actual callback follows the site's configured admin URL. A non-www or proxy configuration must match that exact generated URL. Use only `openid email profile`; the YouTube Data API key is a different credential. Publish the consent configuration or add test users while testing. The integration uses a browser-bound, single-use state, PKCE and server-side authorization-code exchange; Google profile data is fetched directly with that exchange's access token. No refresh/access token is saved.
 
-An existing account is not silently merged by matching email. Sign in to the original account, then connect Google from My account. Existing WordPress users without a linked phone can use the standard WordPress login/reset flow first. Google-created accounts can verify a WhatsApp number and set a phone-login password from My account.
+Google reuses a matching non-staff member account after Google verifies ownership of its email. Privileged staff accounts cannot authenticate through membership. Email/password signup and recovery are available independently of Google credentials.
 
-### Twilio Verify
-
-Create a Twilio Verify service, enable SMS delivery for the countries you serve, fund the account as required, and configure Verify fraud/rate controls. Save its Service SID and account credentials above. Trial accounts may limit recipients. Signup sends an SMS code, verifies ownership, creates a subscriber account and signs the user in. Phone recovery requires a fresh code and invalidates previous sessions. Google members can verify/link a number. A phone-only account has no invented email address; add Google to obtain a verified email for email feedback.
-
-Without these credentials, new phone signup/recovery and Google signup remain visibly unavailable. Existing verified phone members can still sign in. The church's WhatsApp chat link itself needs no WhatsApp API credentials. SMS verification is separate from WhatsApp message sending.
+Phone sign-in, phone signup, SMS verification, linking and phone password recovery have been removed. Existing user records and historical feedback are preserved. See [GOOGLE-SIGN-IN.md](GOOGLE-SIGN-IN.md) for Google Cloud setup and the loopback-only local development server. Google does not accept the Herd `.test` callback; use the documented localhost origin for the whole OAuth round trip.
 
 ## Header navigation
 
@@ -68,7 +61,7 @@ The installer migrates the previously injected links once into the selected menu
 
 ## Separate admin and member sign-in
 
-Members sign in at `/sign-in/` and use `/account/`. Subscribers cannot enter the WordPress dashboard and do not see the WordPress toolbar. Staff (users with `manage_options` or `edit_posts`) use `/wp-login.php` and `/wp-admin/`. Member phone/Google authentication cannot log in a staff account, and member recovery cannot reset a staff password. An admin session is ignored on public pages: the frontend shows Sign in until a separate member signs in, then My account. No Dashboard link or WordPress toolbar is rendered in the public member experience.
+Members sign in at `/sign-in/` and use `/account/`. Subscribers cannot enter the WordPress dashboard and do not see the WordPress toolbar. Staff (users with `manage_options` or `edit_posts`) use `/wp-login.php` and `/wp-admin/`. Member email/Google authentication cannot log in a staff account, and member recovery cannot reset a staff password. An admin session is ignored on public pages: the frontend shows Sign in until a separate member signs in, then My account. No Dashboard link or WordPress toolbar is rendered in the public member experience.
 
 WordPress login rejects member password authentication with a link to the public sign-in form. Standard staff login, logout and password recovery remain available. Frontend admin-post handlers and AJAX are exempt from the member dashboard redirect so signup, Google callbacks and feedback-related actions keep working. A separate signed, HttpOnly, SameSite member cookie (with a distinct hash and the WordPress logged-in prefix recognized by Breeze/Varnish) provides independent admin/member sessions in the same browser. WordPress session tokens still validate member cookies and revoke them on password recovery. Member login/logout does not replace or clear staff cookies, and WordPress admin logout does not clear the member cookie. Public member requests (including NTA REST routes and membership handlers) resolve only the member cookie; admin pages and WordPress core REST routes retain normal staff authentication. The underlying WordPress user store remains shared so feedback and learning use the same member ID. Existing member sessions from the earlier shared-cookie implementation must sign in once again.
 
@@ -88,7 +81,7 @@ Streams is the central player. Meetings retains its regular meeting list plus up
 
 Set both start and end using the selected timezone. Optional Weekly/Daily repeat schedules reuse the title and artwork and automatically select the next occurrence after the end. Set Repeat every and optionally Repeat until in the stream editor; Weekly follows the weekday of the first start date. Existing one-off events are not changed automatically. See STREAMS.md for occurrence isolation and repeat validation. Legacy events without an end temporarily use a 12-hour window and show an admin reminder. Invalid windows are omitted and flagged in the editor. Extend the end for an overrunning gathering. The website does not stop OBS or YouTube when the event ends.
 
-A completed YouTube video is remembered per event; discovery can find a replacement during the same event window. An ended session alone returns to Starting soon with zero countdown and refresh control. Auto-discovery begins at the event start. Retained video overrides continue to be checked; an ended override allows channel discovery for replacement sessions. Public embeddable broadcasts are required for discovery. Manual refresh has a shared one-minute cooldown and discovery retains a shared daily budget. Lookup failure does not cut off an existing player before the scheduled end.
+A completed YouTube video is remembered per event; discovery can find a replacement during the same event window. An ended session alone returns to Starting soon with zero countdown and refresh control. Auto-discovery also checks the nearest upcoming event before its scheduled start. A confirmed live broadcast overrides its countdown; an interruption after an early start stays at zero while awaiting a replacement. Retained video overrides continue to be checked; an ended override allows channel discovery for replacement sessions. Public embeddable broadcasts are required for discovery. Manual refresh has a shared one-minute cooldown and discovery retains a shared daily budget. Lookup failure does not cut off an existing player before the scheduled end.
 
 Create curated entries under **Streams → Playlists** with title, artwork, description and YouTube playlist ID/URL. Each playlist has a page with an embedded playlist plus an API-backed video list. Selecting a video changes that player without navigation. Lists load 50 at a time with Load more; the playlist embed still works if list retrieval fails. YouTube's restrictions on private/unavailable videos still apply.
 
@@ -149,7 +142,7 @@ New live-stream feedback now opens a private conversation. WhatsApp settings and
 
 ### Required configuration
 
-1. Google Cloud: create a **Web application OAuth client** (separate from the YouTube API key). Configure the callback URL shown by `nta_member_google_callback_url()`; locally this is `https://ewtribes-wordpress.test/wp-admin/admin-post.php?action=nta_google_callback`. Configure the production callback separately.
+1. Google Cloud: create a **Web application OAuth client** (separate from the YouTube API key). Configure the callback URL shown by `nta_member_google_callback_url()`; for local OAuth testing use `http://localhost:8787/wp-admin/admin-post.php?action=nta_google_callback` through the development router described in GOOGLE-SIGN-IN.md. Google does not accept the Herd `.test` hostname. Configure a separate production client.
 2. Set `NTA_GOOGLE_CLIENT_ID` and `NTA_GOOGLE_CLIENT_SECRET` in the environment/`wp-config.php`. Never commit credentials. Google stays disabled until both are present.
 3. Configure authenticated transactional mail transport with a verified church sender/domain. Verification, password recovery, responder invitations and reply notifications use `wp_mail`. Configure SPF/DKIM/DMARC with the selected mail provider and test actual inbox delivery on production. Local automated tests intercept reserved `example.invalid` addresses and do not verify real delivery.
 4. In WordPress, invite the real responders under **Users → Support responders**. No real responder accounts are seeded automatically.

@@ -145,7 +145,6 @@ function nta_stream_payload($refresh = false) {
     $now = time();
     $event = nta_stream_select_event(nta_stream_events(), $now);
     if (!$event) return ['state' => 'empty', 'serverTime' => $now];
-    if ($event['start'] > $now) return array_merge($event, ['state' => 'countdown', 'confirmed' => true, 'serverTime' => $now]);
     $channel = nta_stream_option('nta_youtube_channel', 'https://www.youtube.com/@NewtribesAssembly');
     $channel_hash = md5($channel);
     $ended = (array) get_post_meta($event['id'], '_nta_stream_completed_videos', true);
@@ -186,7 +185,10 @@ function nta_stream_payload($refresh = false) {
         update_post_meta($event['id'], '_nta_stream_detected_channel', $channel_hash);
         update_post_meta($event['id'], '_nta_stream_detected_occurrence', $event['occurrence']);
     }
-    $event['state'] = $youtube === 'live' ? 'live' : 'waiting';
+    // A confirmed broadcast overrides the advertised start, including early starts.
+    // Once this occurrence has broadcast, interruptions keep Starting soon at zero.
+    $awaiting_start = $event['start'] > $now && $detected_occurrence !== $event['occurrence'];
+    $event['state'] = $youtube === 'live' ? 'live' : ($awaiting_start ? 'countdown' : 'waiting');
     $event['confirmed'] = $youtube !== 'unknown';
     $event['serverTime'] = $now;
     return $event;

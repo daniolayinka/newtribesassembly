@@ -1,22 +1,11 @@
 <?php
 /**
  * Plugin Name: NTA Membership
- * Description: Shared WordPress member accounts, Google sign-in and verified phone access.
+ * Description: Shared member accounts with Google and email sign-in.
  * Version: 1.0.0
  */
 defined('ABSPATH') || exit;
 function nta_member_setting($key) { return defined($key) ? constant($key) : ''; }
-function nta_member_phone($value) {
-    $phone = preg_replace('/[\s().-]/', '', (string) $value);
-    if (preg_match('/^0[789]\d{9}$/D', $phone)) $phone = '+234' . substr($phone, 1);
-    elseif (preg_match('/^234[789]\d{9}$/D', $phone)) $phone = '+' . $phone;
-    if (str_starts_with($phone, '+234') && !preg_match('/^\+234[789]\d{9}$/D', $phone)) return '';
-    return preg_match('/^\+[1-9]\d{7,14}$/D', $phone) ? $phone : '';
-}
-function nta_member_phone_user($phone) {
-    $users = get_users(['meta_key' => '_nta_verified_phone', 'meta_value' => $phone, 'number' => 1]);
-    return $users[0] ?? null;
-}
 /** Staff retain the normal WordPress login; member sessions stay on the public site. */
 function nta_member_is_staff($user = null) {
     $user = $user ?: wp_get_current_user();
@@ -96,18 +85,6 @@ function nta_member_rate($bucket, $limit, $seconds) {
     return true;
 }
 function nta_member_ip() { return $_SERVER['REMOTE_ADDR'] ?? 'unknown'; }
-function nta_member_twilio_ready() { return nta_member_setting('NTA_TWILIO_SID') && nta_member_setting('NTA_TWILIO_TOKEN') && nta_member_setting('NTA_TWILIO_VERIFY_SERVICE'); }
-function nta_member_verify($phone, $code = '') {
-    if (!nta_member_twilio_ready()) return false;
-    $body = ['To' => $phone];
-    if ($code) $body['Code'] = $code; else $body['Channel'] = 'sms';
-    $url = 'https://verify.twilio.com/v2/Services/' . rawurlencode(nta_member_setting('NTA_TWILIO_VERIFY_SERVICE')) . ($code ? '/VerificationCheck' : '/Verifications');
-    $response = wp_remote_post($url, ['timeout' => 15, 'redirection' => 0,
-        'headers' => ['Authorization' => 'Basic ' . base64_encode(nta_member_setting('NTA_TWILIO_SID') . ':' . nta_member_setting('NTA_TWILIO_TOKEN'))], 'body' => $body]);
-    if (is_wp_error($response) || wp_remote_retrieve_response_code($response) >= 300) return false;
-    $data = json_decode(wp_remote_retrieve_body($response), true);
-    return $code ? ($data['status'] ?? '') === 'approved' : ($data['status'] ?? '') === 'pending';
-}
 function nta_member_redirect($notice, $return = '') {
     wp_safe_redirect(add_query_arg(['notice' => $notice, 'return_to' => nta_member_return($return)], home_url('/sign-in/'))); exit;
 }
@@ -120,54 +97,7 @@ function nta_member_post() {
     if (nta_member_is_staff()) nta_member_redirect('staff');
     if ($mode === 'google') nta_member_google_start($return);
     if (str_starts_with($mode, 'email_')) nta_member_email_post($mode, $return);
-    $phone = nta_member_phone(wp_unslash($_POST['phone'] ?? ''));
-    $password = wp_unslash($_POST['password'] ?? '');
-    if (!$phone) nta_member_redirect('phone', $return);
-    if ($mode === 'login') {
-        if (!nta_member_rate('login:' . $phone, 10, 15 * MINUTE_IN_SECONDS)) nta_member_redirect('rate', $return);
-        $user = nta_member_phone_user($phone);
-        // Generic error prevents account enumeration.
-        if (!$user || !wp_check_password($password, $user->user_pass, $user->ID)) nta_member_redirect('credentials', $return);
-        if (nta_member_is_staff($user)) nta_member_redirect('staff');
-        $authenticated = wp_authenticate($user->user_login, $password);
-        if (is_wp_error($authenticated)) nta_member_redirect('credentials', $return);
-        nta_member_finish($user->ID); wp_safe_redirect($return); exit;
-    }
-    if ($mode === 'code') {
-        if (!nta_member_rate('otp:' . $phone, 3, HOUR_IN_SECONDS) || !nta_member_rate('otp-ip:' . nta_member_ip(), 5, HOUR_IN_SECONDS)) nta_member_redirect('rate', $return);
-        nta_member_redirect(nta_member_verify($phone) ? 'code' : 'verify_unavailable', $return);
-    }
-    if (!in_array($mode, ['register', 'recover', 'link'], true)) nta_member_redirect('credentials', $return);
-    if ($mode === 'link' && !is_user_logged_in()) nta_member_redirect('credentials', $return);
-    if (($mode !== 'link' || $password !== '') && strlen($password) < 12) nta_member_redirect('password', $return);
-    $name = sanitize_text_field(wp_unslash($_POST['name'] ?? ''));
-    if ($mode === 'register' && !$name) nta_member_redirect('name', $return);
-    if (!nta_member_rate('verify:' . $phone, 5, 15 * MINUTE_IN_SECONDS)) nta_member_redirect('rate', $return);
-    $code = sanitize_text_field(wp_unslash($_POST['code'] ?? ''));
-    if (!preg_match('/^\d{4,10}$/D', $code) || !nta_member_verify($phone, $code)) nta_member_redirect('verification', $return);
-    // Unique option claim serializes creation/linking for the same verified number.
-    $claim = 'nta_phone_claim_' . hash('sha256', $phone);
-    if ((int) get_option($claim) < time() - 30) delete_option($claim);
-    if (!add_option($claim, time(), '', false)) nta_member_redirect('busy', $return);
-    try {
-        $user = nta_member_phone_user($phone);
-        if ($mode === 'recover') {
-            if (!$user || nta_member_is_staff($user)) nta_member_redirect('credentials', $return);
-            wp_set_password($password, $user->ID); WP_Session_Tokens::get_instance($user->ID)->destroy_all();
-            nta_member_finish($user->ID);
-        } elseif ($mode === 'link') {
-            if ($user && $user->ID !== get_current_user_id()) nta_member_redirect('exists', $return);
-            $id = get_current_user_id();
-            update_user_meta($id, '_nta_verified_phone', $phone);
-            if ($password !== '') { wp_set_password($password, $id); nta_member_finish($id); }
-        } else {
-            if ($user || username_exists('nta_' . substr(hash('sha256', $phone), 0, 24))) nta_member_redirect('exists', $return);
-            $id = wp_insert_user(['user_login' => 'nta_' . substr(hash('sha256', $phone), 0, 24), 'user_pass' => $password, 'display_name' => $name, 'role' => 'subscriber']);
-            if (is_wp_error($id)) nta_member_redirect('registration', $return);
-            update_user_meta($id, '_nta_verified_phone', $phone); nta_member_finish($id);
-        }
-    } finally { delete_option($claim); }
-    wp_safe_redirect($return); exit;
+    nta_member_redirect('credentials', $return);
 }
 add_action('admin_post_nopriv_nta_member', 'nta_member_post'); add_action('admin_post_nta_member', 'nta_member_post');
 function nta_member_google_ready() { return nta_member_setting('NTA_GOOGLE_CLIENT_ID') && nta_member_setting('NTA_GOOGLE_CLIENT_SECRET'); }
@@ -210,7 +140,6 @@ function nta_member_google_callback() {
             if (!get_userdata($id)->user_email) wp_update_user(['ID' => $id, 'user_email' => $identity['email']]);
         } elseif ($user) $id = $user->ID;
         else {
-            // Never silently merge into an existing local or administrator account.
             $owner = email_exists($identity['email']);
             // Google proves control of the verified email; privileged staff accounts stay isolated.
             if ($owner) {
