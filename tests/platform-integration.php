@@ -40,7 +40,8 @@ try {
     carbon_set_post_meta($event, 'nta_stream_start', gmdate('Y-m-d H:i:s', $now + 600));
     carbon_set_post_meta($event, 'nta_stream_end', gmdate('Y-m-d H:i:s', $now + 1800));
     $states[$live_id] = 'upcoming'; $search_id = '';
-    nta_test(nta_stream_payload(true)['state'] === 'countdown', 'Upcoming video retains countdown before scheduled start');
+    $upcoming = nta_stream_payload(true);
+    nta_test($upcoming['state'] === 'countdown' && !$upcoming['interrupted'], 'Upcoming video retains countdown without an interruption warning');
     $states[$live_id] = 'unknown';
     $unconfirmed = nta_stream_payload(true);
     nta_test($unconfirmed['state'] === 'countdown' && !$unconfirmed['confirmed'], 'Unconfirmed pre-start video does not start playback');
@@ -52,7 +53,8 @@ try {
     $early = nta_stream_payload(true);
     nta_test($early['state'] === 'live' && $early['video'] === $second_id && $early['start'] > time(), 'Channel detection finds an early live broadcast without a video override');
     $states[$second_id] = 'ended'; $search_id = '';
-    nta_test(nta_stream_payload(true)['state'] === 'waiting', 'Interrupted early broadcast waits for replacement instead of restarting countdown');
+    $interrupted = nta_stream_payload(true);
+    nta_test($interrupted['state'] === 'waiting' && $interrupted['interrupted'], 'Interrupted early broadcast is identified across reloads while awaiting replacement');
     foreach (['_nta_stream_detected_video', '_nta_stream_detected_occurrence', '_nta_stream_detected_channel', '_nta_stream_video_occurrences', '_nta_stream_completed_videos'] as $meta) delete_post_meta($event, $meta);
     carbon_set_post_meta($event, 'nta_stream_start', gmdate('Y-m-d H:i:s', $now - 60));
     carbon_set_post_meta($event, 'nta_stream_end', gmdate('Y-m-d H:i:s', $now + 300));

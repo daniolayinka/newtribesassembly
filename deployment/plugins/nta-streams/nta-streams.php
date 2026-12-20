@@ -186,9 +186,10 @@ function nta_stream_payload($refresh = false) {
         update_post_meta($event['id'], '_nta_stream_detected_occurrence', $event['occurrence']);
     }
     // A confirmed broadcast overrides the advertised start, including early starts.
-    // Once this occurrence has broadcast, interruptions keep Starting soon at zero.
+    // Remember an interrupted occurrence across page reloads without restarting its countdown.
     $awaiting_start = $event['start'] > $now && $detected_occurrence !== $event['occurrence'];
     $event['state'] = $youtube === 'live' ? 'live' : ($awaiting_start ? 'countdown' : 'waiting');
+    $event['interrupted'] = $event['state'] === 'waiting' && $detected_occurrence === $event['occurrence'];
     $event['confirmed'] = $youtube !== 'unknown';
     $event['serverTime'] = $now;
     return $event;

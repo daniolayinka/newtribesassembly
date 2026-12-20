@@ -30,14 +30,17 @@ function ntaStreamCountdownParts(seconds) {
     }
     counter.setAttribute('aria-label', Object.entries(parts).map(([unit, value]) => `${value} ${value === 1 ? unit.slice(0, -1) : unit}`).join(', ') + ' until the gathering');
     if (seconds === 0) {
-      status.textContent = labels.waiting;
-      message.textContent = 'We’ll begin here as soon as the broadcast is live.';
+      status.textContent = event.interrupted ? 'Broadcast interrupted' : labels.waiting;
+      message.textContent = event.interrupted ? 'We’re checking for the next live stream. Use the refresh button to check again.' : 'We’ll begin here as soon as the broadcast is live.';
     }
   }
   function render(next) {
     // Do not interrupt a confirmed live player during a temporary YouTube API failure.
     if (event?.state === 'live' && next.id === event.id && next.occurrence === event.occurrence && next.confirmed === false && serverNow() < event.end) { next.state = 'live'; next.video = event.video; }
     const previous = event;
+    // Keep the interruption visible while the same occurrence awaits a replacement.
+    if (next.state === 'waiting' && previous?.id === next.id && previous.occurrence === next.occurrence
+        && (previous.state === 'live' || previous.interrupted)) next.interrupted = true;
     if (next.state === 'empty' && previous && serverNow() >= previous.end) {
       next = {...previous, state: 'ended', serverTime: next.serverTime, confirmed: true};
     }
@@ -56,7 +59,7 @@ function ntaStreamCountdownParts(seconds) {
       startDate.dateTime = new Date(next.start * 1000).toISOString();
       startDate.textContent = new Intl.DateTimeFormat('en-GB', {weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true,timeZoneName:'short',timeZone:next.timezone || 'UTC'}).format(new Date(next.start * 1000));
     }
-    message.hidden = ['countdown', 'waiting'].includes(next.state);
+    message.hidden = next.state === 'countdown' || (next.state === 'waiting' && !next.interrupted);
     counter.hidden = !['countdown', 'waiting'].includes(next.state);
     poster.hidden = live;
     refresh.hidden = live || next.state === 'ended';

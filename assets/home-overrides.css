@@ -17,20 +17,21 @@
 
 [x-cloak] { display: none !important; }
 
-:root { --nta-hero-height: 560px; }
+:root { --nta-artwork-ratio: 1512 / 563; --nta-hero-height: 560px; }
 
 .hero-slider {
   position: relative;
-  display: block;
-  min-height: var(--nta-hero-height);
+  display: grid;
+  min-height: 0;
+  padding: 0;
   overflow: hidden;
   background: #102235;
 }
 
 .hero-slide {
-  position: absolute;
-  inset: 0;
-  display: flex;
+  position: relative;
+  grid-area: 1 / 1;
+  display: grid;
   align-items: center;
 }
 
@@ -45,24 +46,28 @@
 .hero-slide-image-only::before { content: none; }
 
 .hero-slide-image {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  grid-area: 1 / 1;
+  display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
+  aspect-ratio: var(--nta-artwork-ratio);
+  object-fit: contain;
 }
 
 .hero-slide-content {
   position: relative;
   z-index: 2;
+  grid-area: 1 / 1;
   padding: 48px 0 88px;
 }
 
 .hero-controls {
-  position: absolute;
+  position: relative;
+  grid-area: 2 / 1;
   z-index: 3;
-  right: max(20px, calc((100vw - 1280px) / 2));
-  bottom: 24px;
+  justify-content: flex-end;
+  padding: 8px max(20px, calc((100vw - 1280px) / 2));
   display: flex;
   align-items: center;
   gap: 12px;
@@ -97,7 +102,10 @@
 }
 
 @media (max-width: 760px) {
-  :root { --nta-hero-height: 600px; }
-  .hero-slide-content { padding: 42px 0 92px; }
-  .hero-controls { right: 20px; bottom: 18px; }
+  /* Copy follows the artwork on smaller screens; neither is cropped or covered. */
+  .hero-slide { align-content: start; }
+  .hero-slide-image { grid-area: 1 / 1; }
+  .hero-slide-content { grid-area: 2 / 1; padding: 28px 0; }
+  .hero-slide::before { content: none; }
+  .hero-controls { padding: 8px 20px; }
 }
